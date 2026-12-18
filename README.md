@@ -86,16 +86,22 @@ For query types other than A and AAAA the engine answers a blocked query with NX
 
 ## MCP server
 
-The primary MCP path is the hosted Streamable HTTP endpoint, which needs no CLI install:
+The primary MCP path is the hosted Streamable HTTP endpoint at `https://mcp.cooldns.one/mcp` (with `https://api.cooldns.one/api/v1/mcp` kept as a compatibility alias). It needs no CLI install. OAuth-capable clients use browser sign-in and no API key:
 
 ```sh
-claude mcp add --transport http cooldns https://api.cooldns.one/api/v1/mcp \
+claude mcp add --transport http --scope user cooldns https://mcp.cooldns.one/mcp
+```
+
+Run `/mcp` in Claude Code and choose Authenticate. Claude web and desktop, ChatGPT (supported workspaces), Codex, Gemini CLI, VS Code, Cursor and other remote MCP clients can use the same URL with OAuth. The server supports Dynamic Client Registration and Client ID Metadata Documents.
+
+Clients that only accept an Authorization header can create a read or read and write token in My account under "AI Agent and MCP":
+
+```sh
+claude mcp add --transport http cooldns https://mcp.cooldns.one/mcp \
   --header "Authorization: Bearer YOUR_TOKEN"
 ```
 
-Create a read or read and write token in My account under "AI Agent and MCP". The portal shows the same command with the token filled in. Read tokens get the 8 read tools. Read and write tokens also get `add_rule`, `remove_rule` and `set_blocklist`, and every write tool requires `confirm: true`.
-
-Claude on the web and desktop needs an OAuth sign-in flow and is not supported yet.
+Read tokens get the 8 read tools. Read and write tokens also get `add_rule`, `remove_rule` and `set_blocklist`, and every write tool requires `confirm: true`. MCP access is currently in an admin-only beta. The public setup guide is at https://cooldns.one/mcp/install.
 
 ### Local stdio server (optional)
 
