@@ -1,0 +1,4 @@
+cooldns
+dist/
+*.test
+.DS_Store
