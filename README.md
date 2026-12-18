@@ -86,7 +86,20 @@ For query types other than A and AAAA the engine answers a blocked query with NX
 
 ## MCP server
 
-`cooldns mcp` runs a stdio MCP server built on the same API client. It reads the token from `COOLDNS_TOKEN` or the config file written by `cooldns login`. All logging goes to stderr, so stdout carries only protocol messages.
+The primary MCP path is the hosted Streamable HTTP endpoint, which needs no CLI install:
+
+```sh
+claude mcp add --transport http cooldns https://api.cooldns.one/api/v1/mcp \
+  --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+Create a read or read and write token in My account under "AI Agent and MCP". The portal shows the same command with the token filled in. Read tokens get the 8 read tools. Read and write tokens also get `add_rule`, `remove_rule` and `set_blocklist`, and every write tool requires `confirm: true`.
+
+Claude on the web and desktop needs an OAuth sign-in flow and is not supported yet.
+
+### Local stdio server (optional)
+
+`cooldns mcp` runs a local stdio MCP server built on the same API client. It reads the token from `COOLDNS_TOKEN` or the config file written by `cooldns login`. All logging goes to stderr, so stdout carries only protocol messages. This is useful when you have the CLI installed and want a local process instead of the hosted endpoint.
 
 ```sh
 # Claude Code (read only)
