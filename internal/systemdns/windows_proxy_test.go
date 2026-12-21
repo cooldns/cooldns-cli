@@ -106,10 +106,10 @@ func TestWindowsProxyConnectStatusAndDisconnect(t *testing.T) {
 			}
 
 			return `COOLDNS_RESULT {"status":"Missing"}` + "\n", nil
-		case strings.Contains(script, "Get-DnsClientServerAddress") && strings.Contains(script, "Get-NetAdapter") && strings.Contains(script, "Set-DnsClientServerAddress"):
+		case strings.Contains(script, "Get-DnsClientServerAddress") && strings.Contains(script, "Get-NetAdapter") && strings.Contains(script, "netsh interface ipv6 set dnsservers"):
 			for _, want := range []string{
-				"Set-DnsClientServerAddress",
-				"@($ip, '::1')",
+				`netsh interface ipv4 set dnsservers "name=$alias" source=static "address=$ip"`,
+				`netsh interface ipv6 set dnsservers "name=$alias" source=static "address=::1"`,
 				"$after6 -notcontains '::1'",
 				"-InterfaceAlias $alias -AddressFamily IPv6",
 				"Services\\Tcpip6\\Parameters\\Interfaces",

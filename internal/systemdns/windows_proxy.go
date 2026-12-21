@@ -67,7 +67,10 @@ try {
         & netsh interface ipv6 set interface "interface=$v6idx" rabaseddnsconfig=disabled store=persistent 2>$null | Out-Null
       }
     }
-    Set-DnsClientServerAddress -InterfaceAlias $alias -ServerAddresses @($ip, '::1')
+    & netsh interface ipv4 set dnsservers "name=$alias" source=static "address=$ip" register=primary validate=no | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Failed to set IPv4 DNS on interface $alias." }
+    & netsh interface ipv6 set dnsservers "name=$alias" source=static "address=::1" register=primary validate=no | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Failed to set IPv6 DNS on interface $alias." }
     $after = @((Get-DnsClientServerAddress -InterfaceAlias $alias -AddressFamily IPv4).ServerAddresses | Where-Object { $_ })
     $after6 = @((Get-DnsClientServerAddress -InterfaceAlias $alias -AddressFamily IPv6).ServerAddresses | Where-Object { $_ })
     if ($after -notcontains $ip) { throw "Failed to set IPv4 DNS on interface $alias." }
