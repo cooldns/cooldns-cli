@@ -19,6 +19,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/cooldns/cooldns-cli/internal/config"
+	"github.com/cooldns/cooldns-cli/internal/localproxy"
 )
 
 var (
@@ -37,21 +38,25 @@ type Target struct {
 }
 
 type WindowsInterface struct {
-	Alias      string   `json:"alias"`
-	Index      int      `json:"index"`
-	GUID       string   `json:"guid"`
-	DHCP       bool     `json:"dhcp"`
-	DNSServers []string `json:"dns_servers,omitempty"`
+	Alias          string   `json:"alias"`
+	Index          int      `json:"index"`
+	GUID           string   `json:"guid"`
+	DHCP           bool     `json:"dhcp"`
+	DNSServers     []string `json:"dns_servers,omitempty"`
+	IPv6DHCP       bool     `json:"ipv6_dhcp,omitempty"`
+	IPv6DNSServers []string `json:"ipv6_dns_servers,omitempty"`
 }
 
 type State struct {
 	Platform          string             `json:"platform"`
+	Method            string             `json:"method,omitempty"`
 	ProfileID         string             `json:"profile_id"`
 	DNSID             string             `json:"dns_id"`
 	Name              string             `json:"name"`
 	ResolverIP        string             `json:"resolver_ip,omitempty"`
 	DoHURL            string             `json:"doh_url,omitempty"`
 	DoTHostname       string             `json:"dot_hostname,omitempty"`
+	ListenAddr        string             `json:"listen_addr,omitempty"`
 	AppliedAt         string             `json:"applied_at"`
 	WindowsInterfaces []WindowsInterface `json:"windows_interfaces,omitempty"`
 	LinuxHadFile      bool               `json:"linux_had_file,omitempty"`
@@ -67,12 +72,15 @@ type InterfaceStatus struct {
 type Status struct {
 	Platform          string            `json:"platform"`
 	Connected         bool              `json:"connected"`
+	Method            string            `json:"method,omitempty"`
 	ProfileID         string            `json:"profile_id,omitempty"`
 	DNSID             string            `json:"dns_id,omitempty"`
 	Name              string            `json:"name,omitempty"`
 	ResolverIP        string            `json:"resolver_ip,omitempty"`
 	DoHURL            string            `json:"doh_url,omitempty"`
 	DoTHostname       string            `json:"dot_hostname,omitempty"`
+	ProxyAddr         string            `json:"proxy_addr,omitempty"`
+	ProxyRunning      bool              `json:"proxy_running,omitempty"`
 	AppliedAt         string            `json:"applied_at,omitempty"`
 	CurrentDNS        []string          `json:"current_dns,omitempty"`
 	Interfaces        []InterfaceStatus `json:"interfaces,omitempty"`
@@ -104,10 +112,16 @@ func (ExecRunner) RunInteractive(ctx context.Context, name string, args ...strin
 type Manager struct {
 	Runner             Runner
 	GOOS               string
+	Method             string
 	StatePath          string
+	ProxyConfigPath    string
+	ProxyListenAddr    string
 	LinuxDropInPath    string
 	HTTP               *http.Client
 	Progress           io.Writer
+	Executable         func() (string, error)
+	CheckProxyPort     func(addr string) error
+	ProbeProxy         func(ctx context.Context, addr string) error
 	DarwinPollInterval time.Duration
 	DarwinPollTimeout  time.Duration
 }
@@ -149,7 +163,13 @@ func unsupportedPlatform(platform string) error {
 }
 
 func (m *Manager) Connect(ctx context.Context, target Target) (*State, error) {
-	if err := validateTarget(m.platform(), target); err != nil {
+	platform := m.platform()
+	if err := validateTarget(platform, target); err != nil {
+		return nil, err
+	}
+
+	method, err := m.resolveMethod(ctx, platform)
+	if err != nil {
 		return nil, err
 	}
 
@@ -170,22 +190,27 @@ func (m *Manager) Connect(ctx context.Context, target Target) (*State, error) {
 
 	var state *State
 
-	switch m.platform() {
+	switch platform {
 	case "windows":
-		state, err = m.connectWindows(ctx, target)
+		if method == "proxy" {
+			state, err = m.connectWindowsProxy(ctx, target)
+		} else {
+			state, err = m.connectWindows(ctx, target)
+		}
 	case "darwin":
 		state, err = m.connectDarwin(ctx, target)
 	case "linux":
 		state, err = m.connectLinux(ctx, target)
 	default:
-		err = unsupportedPlatform(m.platform())
+		err = unsupportedPlatform(platform)
 	}
 
 	if err != nil {
 		return nil, err
 	}
 
-	state.Platform = m.platform()
+	state.Platform = platform
+	state.Method = method
 	state.ProfileID = target.ProfileID
 	state.DNSID = target.DNSID
 	state.Name = target.Name
@@ -226,9 +251,39 @@ func (m *Manager) Disconnect(ctx context.Context) (*State, error) {
 	return state, nil
 }
 
+func (m *Manager) resolveMethod(ctx context.Context, platform string) (string, error) {
+	requested := strings.ToLower(strings.TrimSpace(m.Method))
+	if requested == "" {
+		requested = "auto"
+	}
+
+	switch requested {
+	case "native":
+		return "native", nil
+	case "proxy":
+		if platform != "windows" {
+			return "", errors.New("the proxy method is only supported on Windows")
+		}
+
+		return "proxy", nil
+	case "auto":
+		if platform != "windows" {
+			return "native", nil
+		}
+
+		return m.detectWindowsMethod(ctx)
+	default:
+		return "", fmt.Errorf("unknown connect method %q; use auto, native or proxy", m.Method)
+	}
+}
+
 func (m *Manager) disconnect(ctx context.Context, state *State) error {
 	switch state.Platform {
 	case "windows":
+		if state.Method == "proxy" {
+			return m.disconnectWindowsProxy(ctx, state)
+		}
+
 		return m.disconnectWindows(ctx, state)
 	case "darwin":
 		return m.disconnectDarwin(ctx, state)
@@ -264,13 +319,23 @@ func baseStatus(platform string, state *State) *Status {
 	}
 
 	if state != nil {
+		status.Method = state.Method
+		if status.Method == "" {
+			status.Method = "native"
+		}
+
 		status.ProfileID = state.ProfileID
 		status.DNSID = state.DNSID
 		status.Name = state.Name
 		status.ResolverIP = state.ResolverIP
 		status.DoHURL = state.DoHURL
 		status.DoTHostname = state.DoTHostname
+		status.ProxyAddr = state.ListenAddr
 		status.AppliedAt = state.AppliedAt
+
+		if status.Method == "proxy" && status.ProxyAddr == "" {
+			status.ProxyAddr = localproxy.DefaultListenAddr
+		}
 	}
 
 	return status

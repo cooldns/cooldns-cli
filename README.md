@@ -58,6 +58,7 @@ cooldns profiles                                  # list profiles
 cooldns profiles show Home                        # one profile
 cooldns setup Home                                # DoH URL, DoT hostname, resolver IP, iOS profile, portal link
 cooldns connect Home                              # set this computer's system DNS to the profile
+cooldns connect Home --method proxy               # force the Windows local DNS proxy mode
 cooldns dns-status                                # show whether the CLI connection is active
 cooldns disconnect                                # restore the previous system DNS
 cooldns test ads.example.com --profile Home       # resolve through this profile's DoH endpoint
@@ -87,13 +88,16 @@ For query types other than A and AAAA the engine answers a blocked query with NX
 
 `cooldns connect <profile>` sets the computer's system DNS to the chosen profile, using DNS over HTTPS or DNS over TLS (never plain DNS). It prints the resolver IP, DoH URL and DoT hostname, asks for confirmation, and `--yes` skips the prompt. `cooldns connect` on a machine that is already connected first removes the previous CoolDNS setup, then applies the new one.
 
-The CLI saves what it changed in `system-dns.json` next to the config file so `cooldns disconnect` can restore the previous DNS servers. `cooldns dns-status` (or `cooldns dns-status --json`) shows the saved connection, the current DNS servers and installed CoolDNS profiles.
+The CLI saves what it changed in `system-dns.json` next to the config file so `cooldns disconnect` can restore the previous DNS servers. `cooldns dns-status` (or `cooldns dns-status --json`) shows the saved connection, the current DNS servers and installed CoolDNS profiles. On Windows, `--method auto` is the default: Windows 11 22H2 or later uses native DoH, and older Windows versions use the local DNS proxy. Use `--method native` or `--method proxy` to force a mode.
 
 Platform support:
 
 - **Windows 11 (22H2 or later)**: run from an Administrator terminal (PowerShell or Windows Terminal). The CLI sets the resolver IP on active physical adapters, registers the per-profile DoH template with Windows, enables automatic DoH on each adapter and flushes the DNS cache. It refuses to run without Administrator rights and shows how to reopen the terminal elevated.
+- **Windows 10 (and Windows 11 21H2)**: the CLI installs a Windows service named `CoolDNSProxy` that listens on `127.0.0.1:53` and `[::1]:53` (UDP and TCP) and forwards every DNS query over HTTPS to the profile's DoH endpoint. Active adapters get IPv4 DNS `127.0.0.1` and IPv6 DNS `::1`. The service starts automatically at boot, is configured to restart on failure, and has no plain DNS fallback when the upstream is unavailable (it returns SERVFAIL). The DoH hostname is reached through the resolver IP from the API, so the proxy does not depend on the system resolver while it is active. Stop other local DNS applications such as AdGuard or YogaDNS first: port 53 must be free. Run `cooldns connect` from an Administrator terminal. `cooldns disconnect` restores the previous IPv4 and IPv6 DNS servers and removes the service.
 - **macOS**: the CLI downloads the encrypted DNS configuration profile from the API and opens it in System Settings (Privacy and Security, Profiles). Approve the profile there; the CLI polls until it is installed, then saves the connection. `cooldns disconnect` removes the profile and asks for your administrator password. A browser may have its own DNS over HTTPS setting that still needs to be set separately.
 - **Linux**: systemd-resolved only. The CLI writes `/etc/systemd/resolved.conf.d/cooldns.conf` with `DNS=<resolver>#<DoT host>`, `DNSOverTLS=yes` and `Domains=~.`, then restarts systemd-resolved. It needs `sudo` and stops with a clear message when systemd-resolved is not active. `cooldns disconnect` restores the previous drop-in file (or removes it) and restarts the service.
+
+The Windows proxy service runs `cooldns proxy --config <path>`. You can run that command in the foreground for debugging; the proxy configuration is stored in `proxy.json` next to the config file with mode 0600 and contains no account token.
 
 The CLI cannot change DNS on phones, routers or other machines, and it does not bypass browser-level settings such as Secure DNS in Chrome, Edge or Firefox. Use the portal Setup tab for those devices.
 
@@ -153,7 +157,7 @@ Every write tool requires `confirm: true` in its arguments. Without it the serve
 
 ## Configuration
 
-Config file: `$COOLDNS_CONFIG_DIR/config.json`, or the usual user config directory under `cooldns/config.json`. It holds the token, the API base URL and an optional default profile, with mode 0600. The saved system DNS connection lives in `system-dns.json` in the same directory, also mode 0600.
+Config file: `$COOLDNS_CONFIG_DIR/config.json`, or the usual user config directory under `cooldns/config.json`. It holds the token, the API base URL and an optional default profile, with mode 0600. The saved system DNS connection lives in `system-dns.json` in the same directory, also mode 0600. Proxy mode also writes `proxy.json` there for the Windows service.
 
 Environment variables:
 

@@ -13,7 +13,8 @@ import (
 
 func (a *App) runConnect(ctx context.Context, global globals, args []string) int {
 	pos, values, err := parseFlags(args, map[string]flagSpec{
-		"yes": {Bool: true},
+		"yes":    {Bool: true},
+		"method": {Default: "auto", HasDefault: true},
 	})
 	if err != nil {
 		return a.fail(err)
@@ -21,6 +22,21 @@ func (a *App) runConnect(ctx context.Context, global globals, args []string) int
 
 	if len(pos) > 1 {
 		return a.fail(fmt.Errorf("unexpected argument %q", pos[1]))
+	}
+
+	method := strings.ToLower(strings.TrimSpace(values["method"]))
+	if method == "" {
+		method = "auto"
+	}
+
+	switch method {
+	case "auto", "native", "proxy":
+	default:
+		return a.fail(fmt.Errorf("--method must be auto, native or proxy"))
+	}
+
+	if method == "proxy" && runtime.GOOS != "windows" {
+		return a.fail(errors.New("--method proxy is only supported on Windows"))
 	}
 
 	client, cfg, err := a.loadClient(global)
@@ -69,7 +85,14 @@ func (a *App) runConnect(ctx context.Context, global globals, args []string) int
 
 		switch runtime.GOOS {
 		case "windows":
-			fmt.Fprintln(a.Out, "This sets IPv4 DNS on active network interfaces and registers the DoH template. Run it in an Administrator terminal.")
+			switch method {
+			case "proxy":
+				fmt.Fprintln(a.Out, "This installs a local CoolDNS DNS proxy on 127.0.0.1:53 and points IPv4 DNS on active network interfaces to it. Run it in an Administrator terminal.")
+			case "native":
+				fmt.Fprintln(a.Out, "This sets IPv4 DNS on active network interfaces and registers the DoH template. Run it in an Administrator terminal.")
+			default:
+				fmt.Fprintln(a.Out, "This uses native Windows DoH on Windows 11 22H2 or later, and a local DNS over HTTPS proxy on older Windows versions. Run it in an Administrator terminal.")
+			}
 		case "darwin":
 			fmt.Fprintln(a.Out, "This downloads a CoolDNS DNS configuration profile and opens System Settings so you can install it.")
 		case "linux":
@@ -84,6 +107,7 @@ func (a *App) runConnect(ctx context.Context, global globals, args []string) int
 
 	manager := systemdns.New()
 	manager.Progress = a.Out
+	manager.Method = method
 
 	state, err := manager.Connect(ctx, target)
 	if err != nil {
@@ -99,7 +123,11 @@ func (a *App) runConnect(ctx context.Context, global globals, args []string) int
 
 	switch state.Platform {
 	case "windows":
-		fmt.Fprintf(a.Out, "Updated IPv4 DNS on %d active interface(s) and registered the DoH template for %s.\n", len(state.WindowsInterfaces), state.ResolverIP)
+		if state.Method == "proxy" {
+			fmt.Fprintf(a.Out, "Started the CoolDNS local DNS proxy on %s and pointed %d active interface(s) to it.\n", dash(state.ListenAddr), len(state.WindowsInterfaces))
+		} else {
+			fmt.Fprintf(a.Out, "Updated IPv4 DNS on %d active interface(s) and registered the DoH template for %s.\n", len(state.WindowsInterfaces), state.ResolverIP)
+		}
 	case "darwin":
 		fmt.Fprintf(a.Out, "Installed the DNS profile %s.\n", "com.cooldns.profile."+strings.ToLower(state.ProfileID))
 	case "linux":
@@ -173,6 +201,22 @@ func (a *App) runDNSStatus(ctx context.Context, global globals, args []string) i
 
 	fmt.Fprintf(a.Out, "Platform: %s\n", status.Platform)
 	fmt.Fprintf(a.Out, "Connected: %s\n", yesNo(status.Connected))
+
+	if status.Method != "" {
+		if status.Method == "proxy" {
+			fmt.Fprintln(a.Out, "Method: local DNS proxy")
+		} else {
+			fmt.Fprintln(a.Out, "Method: native DoH or system DNS")
+		}
+	}
+
+	if status.ProxyAddr != "" {
+		fmt.Fprintf(a.Out, "Local proxy: %s\n", status.ProxyAddr)
+	}
+
+	if status.Method == "proxy" {
+		fmt.Fprintf(a.Out, "Proxy running: %s\n", yesNo(status.ProxyRunning))
+	}
 
 	if status.Name != "" {
 		fmt.Fprintf(a.Out, "Profile: %s (%s)\n", status.Name, status.DNSID)

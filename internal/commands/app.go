@@ -81,6 +81,8 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		return a.runDisconnect(ctx, global, commandArgs)
 	case "dns-status":
 		return a.runDNSStatus(ctx, global, commandArgs)
+	case "proxy":
+		return a.runProxy(ctx, global, commandArgs)
 	case "test":
 		return a.runTest(ctx, global, commandArgs)
 	case "logs":
@@ -114,9 +116,11 @@ Usage:
   cooldns profiles [list]                        List profiles
   cooldns profiles show [profile]                Show one profile
   cooldns setup [profile]                        Print DNS endpoints and setup URLs
-  cooldns connect [profile] [--yes]             Set this device to use the profile DNS (DoH or DoT)
+  cooldns connect [profile] [--method auto] [--yes]
+                                                Set this device to use the profile DNS (DoH or DoT)
   cooldns disconnect [--yes]                    Restore the DNS settings saved by connect
   cooldns dns-status                            Show the managed profile and current system DNS
+  cooldns proxy [--config <path>]               Run the local DNS over HTTPS proxy (used by Windows 10)
   cooldns test <domain> [--type A] [--profile]   Test a domain through the profile DoH endpoint
   cooldns logs [profile] [--action] [--search] [--limit]
   cooldns block-reasons [profile]

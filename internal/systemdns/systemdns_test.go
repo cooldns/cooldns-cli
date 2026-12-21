@@ -132,7 +132,7 @@ func TestWindowsConnectStatusAndDisconnect(t *testing.T) {
 		}
 	}
 
-	manager := &Manager{Runner: runner, GOOS: "windows", StatePath: statePath}
+	manager := &Manager{Runner: runner, GOOS: "windows", Method: "native", StatePath: statePath}
 	target := Target{
 		ProfileID:  "01PROFILE0000000000000000",
 		DNSID:      "027heq",
@@ -193,6 +193,7 @@ func TestWindowsConnectAdminRequired(t *testing.T) {
 			return "COOLDNS_ADMIN_REQUIRED\n", errors.New("exit status 2")
 		}},
 		GOOS:      "windows",
+		Method:    "native",
 		StatePath: filepath.Join(t.TempDir(), "system-dns.json"),
 	}
 

@@ -10,11 +10,13 @@ import (
 )
 
 type windowsRow struct {
-	Alias      string `json:"alias"`
-	Index      int    `json:"index"`
-	GUID       string `json:"guid"`
-	DHCP       bool   `json:"dhcp"`
-	DNSServers string `json:"dns_servers"`
+	Alias          string `json:"alias"`
+	Index          int    `json:"index"`
+	GUID           string `json:"guid"`
+	DHCP           bool   `json:"dhcp"`
+	DNSServers     string `json:"dns_servers"`
+	IPv6DHCP       bool   `json:"ipv6_dhcp"`
+	IPv6DNSServers string `json:"ipv6_dns_servers"`
 }
 
 type windowsDisconnectPayload struct {
@@ -158,6 +160,15 @@ func (m *Manager) connectWindows(ctx context.Context, target Target) (*State, er
 	script := windowsConnectScript(target.ResolverIP, target.DoHURL)
 	out, runErr := m.runPowerShellRaw(ctx, script)
 
+	rows, err := windowsRowsFromScript(out, runErr, "could not change Windows DNS settings")
+	if err != nil {
+		return nil, err
+	}
+
+	return windowsStateFromRows(rows), nil
+}
+
+func windowsRowsFromScript(out string, runErr error, failMessage string) ([]windowsRow, error) {
 	if hasMarker(out, "COOLDNS_ADMIN_REQUIRED") {
 		return nil, ErrAdminRequired
 	}
@@ -167,12 +178,12 @@ func (m *Manager) connectWindows(ctx context.Context, target Target) (*State, er
 	}
 
 	if runErr != nil {
-		return nil, fmt.Errorf("could not change Windows DNS settings: %w", runErr)
+		return nil, fmt.Errorf("%s: %w", failMessage, runErr)
 	}
 
 	payload, ok := markerValue(out, "COOLDNS_RESULT ")
 	if !ok {
-		return nil, errors.New("Windows DNS settings changed but the command returned no result")
+		return nil, fmt.Errorf("%s: the command returned no result", failMessage)
 	}
 
 	rows, err := parseWindowsRows(payload)
@@ -184,19 +195,25 @@ func (m *Manager) connectWindows(ctx context.Context, target Target) (*State, er
 		return nil, errors.New("no active network interface was updated")
 	}
 
+	return rows, nil
+}
+
+func windowsStateFromRows(rows []windowsRow) *State {
 	state := &State{}
 
 	for _, row := range rows {
 		state.WindowsInterfaces = append(state.WindowsInterfaces, WindowsInterface{
-			Alias:      row.Alias,
-			Index:      row.Index,
-			GUID:       row.GUID,
-			DHCP:       row.DHCP,
-			DNSServers: splitServers(row.DNSServers),
+			Alias:          row.Alias,
+			Index:          row.Index,
+			GUID:           row.GUID,
+			DHCP:           row.DHCP,
+			DNSServers:     splitServers(row.DNSServers),
+			IPv6DHCP:       row.IPv6DHCP,
+			IPv6DNSServers: splitServers(row.IPv6DNSServers),
 		})
 	}
 
-	return state, nil
+	return state
 }
 
 func (m *Manager) disconnectWindows(ctx context.Context, state *State) error {
@@ -260,7 +277,11 @@ func (m *Manager) statusWindows(ctx context.Context, state *State) *Status {
 
 	status.CurrentDNS = uniqueStrings(current)
 
-	if state != nil && len(status.Interfaces) > 0 {
+	if state != nil && state.Method == "proxy" {
+		status.ProxyRunning = m.windowsProxyRunning(ctx)
+		host := proxyListenHost(state.ListenAddr)
+		status.Connected = status.ProxyRunning && host != "" && containsString(status.CurrentDNS, host)
+	} else if state != nil && len(status.Interfaces) > 0 {
 		status.Connected = containsString(status.CurrentDNS, state.ResolverIP)
 	}
 
