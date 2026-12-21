@@ -38,16 +38,22 @@ try {
     $idx = [int]$adapter.ifIndex
     $guid = [string]$adapter.InterfaceGuid
     $alias = [string]$adapter.Name
-    $servers = @((Get-DnsClientServerAddress -InterfaceIndex $idx -AddressFamily IPv4).ServerAddresses | Where-Object { $_ })
-    $servers6 = @((Get-DnsClientServerAddress -InterfaceIndex $idx -AddressFamily IPv6).ServerAddresses | Where-Object { $_ })
+    $servers = @((Get-DnsClientServerAddress -InterfaceAlias $alias -AddressFamily IPv4).ServerAddresses | Where-Object { $_ })
+    $servers6 = @((Get-DnsClientServerAddress -InterfaceAlias $alias -AddressFamily IPv6).ServerAddresses | Where-Object { $_ })
     $regPath = "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$guid"
     $nameServer = ''
     $prop = Get-ItemProperty -Path $regPath -Name NameServer -ErrorAction SilentlyContinue
     if ($prop) { $nameServer = [string]$prop.NameServer }
-    $row = [pscustomobject]@{ alias = $alias; index = $idx; guid = $guid; dhcp = [string]::IsNullOrWhiteSpace($nameServer); dns_servers = ($servers -join ','); ipv6_dhcp = ($servers6.Count -eq 0); ipv6_dns_servers = ($servers6 -join ',') }
-    & netsh interface ipv4 set dnsservers "name=$idx" source=static "address=$ip" register=primary validate=no | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Failed to set DNS on interface $alias." }
-    & netsh interface ipv6 set dnsservers "name=$idx" source=static "address=::1" register=primary validate=no | Out-Null
+    $regPath6 = "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces\$guid"
+    $nameServer6 = ''
+    $prop6 = Get-ItemProperty -Path $regPath6 -Name NameServer -ErrorAction SilentlyContinue
+    if ($prop6) { $nameServer6 = [string]$prop6.NameServer }
+    $row = [pscustomobject]@{ alias = $alias; index = $idx; guid = $guid; dhcp = [string]::IsNullOrWhiteSpace($nameServer); dns_servers = ($servers -join ','); ipv6_dhcp = [string]::IsNullOrWhiteSpace($nameServer6); ipv6_dns_servers = ($servers6 -join ',') }
+    Set-DnsClientServerAddress -InterfaceAlias $alias -ServerAddresses @($ip, '::1')
+    $after = @((Get-DnsClientServerAddress -InterfaceAlias $alias -AddressFamily IPv4).ServerAddresses | Where-Object { $_ })
+    $after6 = @((Get-DnsClientServerAddress -InterfaceAlias $alias -AddressFamily IPv6).ServerAddresses | Where-Object { $_ })
+    if ($after -notcontains $ip) { throw "Failed to set IPv4 DNS on interface $alias." }
+    if ($after6 -notcontains '::1') { throw "Failed to set IPv6 DNS on interface $alias." }
     $applied += $row
     $rows += $row
   }
@@ -59,20 +65,20 @@ try {
     try {
       $servers = @(([string]$row.dns_servers) -split ',' | Where-Object { $_ })
       if ($row.dhcp -or $servers.Count -eq 0) {
-        & netsh interface ipv4 set dnsservers "name=$($row.index)" source=dhcp | Out-Null
+        & netsh interface ipv4 set dnsservers "name=$($row.alias)" source=dhcp | Out-Null
       } else {
-        & netsh interface ipv4 set dnsservers "name=$($row.index)" source=static "address=$($servers[0])" register=primary validate=no | Out-Null
+        & netsh interface ipv4 set dnsservers "name=$($row.alias)" source=static "address=$($servers[0])" register=primary validate=no | Out-Null
         for ($i = 1; $i -lt $servers.Count; $i++) {
-          & netsh interface ipv4 add dnsservers "name=$($row.index)" "address=$($servers[$i])" "index=$($i + 1)" validate=no | Out-Null
+          & netsh interface ipv4 add dnsservers "name=$($row.alias)" "address=$($servers[$i])" "index=$($i + 1)" validate=no | Out-Null
         }
       }
       $servers6 = @(([string]$row.ipv6_dns_servers) -split ',' | Where-Object { $_ })
       if ($row.ipv6_dhcp -or $servers6.Count -eq 0) {
-        & netsh interface ipv6 set dnsservers "name=$($row.index)" source=dhcp | Out-Null
+        & netsh interface ipv6 set dnsservers "name=$($row.alias)" source=dhcp | Out-Null
       } else {
-        & netsh interface ipv6 set dnsservers "name=$($row.index)" source=static "address=$($servers6[0])" register=primary validate=no | Out-Null
+        & netsh interface ipv6 set dnsservers "name=$($row.alias)" source=static "address=$($servers6[0])" register=primary validate=no | Out-Null
         for ($i = 1; $i -lt $servers6.Count; $i++) {
-          & netsh interface ipv6 add dnsservers "name=$($row.index)" "address=$($servers6[$i])" "index=$($i + 1)" validate=no | Out-Null
+          & netsh interface ipv6 add dnsservers "name=$($row.alias)" "address=$($servers6[$i])" "index=$($i + 1)" validate=no | Out-Null
         }
       }
     } catch {}
@@ -91,26 +97,26 @@ foreach ($row in $interfaces) {
   $idx = if ($adapter) { [int]$adapter.ifIndex } else { [int]$row.index }
   $servers = @(([string]$row.dns_servers) -split ',' | Where-Object { $_ })
   if ($row.dhcp -or $servers.Count -eq 0) {
-    & netsh interface ipv4 set dnsservers "name=$idx" source=dhcp | Out-Null
+    & netsh interface ipv4 set dnsservers "name=$alias" source=dhcp | Out-Null
     if ($LASTEXITCODE -ne 0) { $failed += $alias }
   } else {
-    & netsh interface ipv4 set dnsservers "name=$idx" source=static "address=$($servers[0])" register=primary validate=no | Out-Null
+    & netsh interface ipv4 set dnsservers "name=$alias" source=static "address=$($servers[0])" register=primary validate=no | Out-Null
     if ($LASTEXITCODE -ne 0) {
       $failed += $alias
     } else {
       for ($i = 1; $i -lt $servers.Count; $i++) {
-        & netsh interface ipv4 add dnsservers "name=$idx" "address=$($servers[$i])" "index=$($i + 1)" validate=no | Out-Null
+        & netsh interface ipv4 add dnsservers "name=$alias" "address=$($servers[$i])" "index=$($i + 1)" validate=no | Out-Null
       }
     }
   }
   $servers6 = @(([string]$row.ipv6_dns_servers) -split ',' | Where-Object { $_ })
   try {
     if ($row.ipv6_dhcp -or $servers6.Count -eq 0) {
-      & netsh interface ipv6 set dnsservers "name=$idx" source=dhcp | Out-Null
+      & netsh interface ipv6 set dnsservers "name=$alias" source=dhcp | Out-Null
     } else {
-      & netsh interface ipv6 set dnsservers "name=$idx" source=static "address=$($servers6[0])" register=primary validate=no | Out-Null
+      & netsh interface ipv6 set dnsservers "name=$alias" source=static "address=$($servers6[0])" register=primary validate=no | Out-Null
       for ($i = 1; $i -lt $servers6.Count; $i++) {
-        & netsh interface ipv6 add dnsservers "name=$idx" "address=$($servers6[$i])" "index=$($i + 1)" validate=no | Out-Null
+        & netsh interface ipv6 add dnsservers "name=$alias" "address=$($servers6[$i])" "index=$($i + 1)" validate=no | Out-Null
       }
     }
   } catch {}

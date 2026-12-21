@@ -125,8 +125,10 @@ try {
   $rows = @()
   foreach ($adapter in @(Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' })) {
     $idx = [int]$adapter.ifIndex
-    $servers = @((Get-DnsClientServerAddress -InterfaceIndex $idx -AddressFamily IPv4).ServerAddresses | Where-Object { $_ })
-    $rows += [pscustomobject]@{ alias = [string]$adapter.Name; index = $idx; guid = [string]$adapter.InterfaceGuid; dhcp = $false; dns_servers = ($servers -join ',') }
+    $alias = [string]$adapter.Name
+    $servers = @((Get-DnsClientServerAddress -InterfaceAlias $alias -AddressFamily IPv4).ServerAddresses | Where-Object { $_ })
+    $servers6 = @((Get-DnsClientServerAddress -InterfaceAlias $alias -AddressFamily IPv6).ServerAddresses | Where-Object { $_ })
+    $rows += [pscustomobject]@{ alias = $alias; index = $idx; guid = [string]$adapter.InterfaceGuid; dhcp = $false; dns_servers = ($servers -join ','); ipv6_dhcp = $false; ipv6_dns_servers = ($servers6 -join ',') }
   }
   Write-Output ('COOLDNS_RESULT ' + ([pscustomobject]@{ interfaces = $rows } | ConvertTo-Json -Depth 5 -Compress))
 } catch {
@@ -264,23 +266,37 @@ func (m *Manager) statusWindows(ctx context.Context, state *State) *Status {
 	}
 
 	current := make([]string, 0, len(rows))
+	current6 := make([]string, 0, len(rows))
 
 	for _, row := range rows {
 		servers := splitServers(row.DNSServers)
+		servers6 := splitServers(row.IPv6DNSServers)
 		status.Interfaces = append(status.Interfaces, InterfaceStatus{
-			Alias:   row.Alias,
-			Index:   row.Index,
-			Servers: servers,
+			Alias:       row.Alias,
+			Index:       row.Index,
+			Servers:     servers,
+			IPv6Servers: servers6,
 		})
 		current = append(current, servers...)
+		current6 = append(current6, servers6...)
 	}
 
 	status.CurrentDNS = uniqueStrings(current)
+	status.IPv6DNS = uniqueStrings(current6)
 
 	if state != nil && state.Method == "proxy" {
 		status.ProxyRunning = m.windowsProxyRunning(ctx)
 		host := proxyListenHost(state.ListenAddr)
-		status.Connected = status.ProxyRunning && host != "" && containsString(status.CurrentDNS, host)
+		ipv6OK := true
+
+		for _, server := range status.IPv6DNS {
+			if server != "::1" {
+				ipv6OK = false
+				break
+			}
+		}
+
+		status.Connected = status.ProxyRunning && host != "" && containsString(status.CurrentDNS, host) && ipv6OK
 	} else if state != nil && len(status.Interfaces) > 0 {
 		status.Connected = containsString(status.CurrentDNS, state.ResolverIP)
 	}

@@ -64,9 +64,10 @@ type State struct {
 }
 
 type InterfaceStatus struct {
-	Alias   string   `json:"alias"`
-	Index   int      `json:"index,omitempty"`
-	Servers []string `json:"servers"`
+	Alias       string   `json:"alias"`
+	Index       int      `json:"index,omitempty"`
+	Servers     []string `json:"servers"`
+	IPv6Servers []string `json:"ipv6_servers,omitempty"`
 }
 
 type Status struct {
@@ -83,6 +84,7 @@ type Status struct {
 	ProxyRunning      bool              `json:"proxy_running,omitempty"`
 	AppliedAt         string            `json:"applied_at,omitempty"`
 	CurrentDNS        []string          `json:"current_dns,omitempty"`
+	IPv6DNS           []string          `json:"ipv6_dns,omitempty"`
 	Interfaces        []InterfaceStatus `json:"interfaces,omitempty"`
 	InstalledProfiles []string          `json:"installed_profiles,omitempty"`
 	DNSOverTLS        string            `json:"dns_over_tls,omitempty"`

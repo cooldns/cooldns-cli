@@ -73,6 +73,10 @@ func TestWindowsProxyConnectStatusAndDisconnect(t *testing.T) {
 				t.Fatalf("disconnect payload is missing saved DNS: %+v", payload)
 			}
 
+			if len(payload.Interfaces[0].IPv6DNSServers) != 1 || payload.Interfaces[0].IPv6DNSServers[0] != "fe80::1" {
+				t.Fatalf("disconnect payload is missing saved IPv6 DNS: %+v", payload)
+			}
+
 			if strings.Contains(script, "Remove-DnsClientDohServerAddress") {
 				t.Fatalf("proxy disconnect script must not touch native DoH registration: %s", script)
 			}
@@ -89,7 +93,19 @@ func TestWindowsProxyConnectStatusAndDisconnect(t *testing.T) {
 			}
 
 			return `COOLDNS_RESULT {"status":"Missing"}` + "\n", nil
-		case strings.Contains(script, "Get-DnsClientServerAddress") && strings.Contains(script, "Get-NetAdapter") && strings.Contains(script, "netsh interface ipv4 set dnsservers"):
+		case strings.Contains(script, "Get-DnsClientServerAddress") && strings.Contains(script, "Get-NetAdapter") && strings.Contains(script, "Set-DnsClientServerAddress"):
+			for _, want := range []string{
+				"Set-DnsClientServerAddress",
+				"@($ip, '::1')",
+				"$after6 -notcontains '::1'",
+				"-InterfaceAlias $alias -AddressFamily IPv6",
+				"Services\\Tcpip6\\Parameters\\Interfaces",
+			} {
+				if !strings.Contains(script, want) {
+					t.Fatalf("proxy connect script missing %q: %s", want, script)
+				}
+			}
+
 			if strings.Contains(script, "Add-DnsClientDohServerAddress") {
 				t.Fatalf("proxy connect script must not register native DoH: %s", script)
 			}
@@ -99,14 +115,16 @@ func TestWindowsProxyConnectStatusAndDisconnect(t *testing.T) {
 			}
 
 			adaptersPointed = true
-			return `COOLDNS_RESULT {"interfaces":[{"alias":"Wi-Fi","index":7,"guid":"{11111111-2222-3333-4444-555555555555}","dhcp":true,"dns_servers":"192.168.1.1,8.8.8.8"}]}`, nil
+			return `COOLDNS_RESULT {"interfaces":[{"alias":"Wi-Fi","index":7,"guid":"{11111111-2222-3333-4444-555555555555}","dhcp":true,"dns_servers":"192.168.1.1,8.8.8.8","ipv6_dhcp":false,"ipv6_dns_servers":"fe80::1"}]}`, nil
 		case strings.Contains(script, "Get-DnsClientServerAddress") && strings.Contains(script, "Get-NetAdapter"):
 			dns := "192.168.1.1"
+			ipv6 := "fe80::1"
 			if adaptersPointed {
 				dns = "127.0.0.1"
+				ipv6 = "::1"
 			}
 
-			return fmt.Sprintf(`COOLDNS_RESULT {"interfaces":[{"alias":"Wi-Fi","index":7,"guid":"{11111111-2222-3333-4444-555555555555}","dhcp":true,"dns_servers":"%s"}]}`, dns), nil
+			return fmt.Sprintf(`COOLDNS_RESULT {"interfaces":[{"alias":"Wi-Fi","index":7,"guid":"{11111111-2222-3333-4444-555555555555}","dhcp":true,"dns_servers":"%s","ipv6_dns_servers":"%s"}]}`, dns, ipv6), nil
 		default:
 			t.Fatalf("unexpected script: %s", script)
 			return "", nil
@@ -192,6 +210,10 @@ func TestWindowsProxyConnectStatusAndDisconnect(t *testing.T) {
 
 	if len(status.CurrentDNS) != 1 || status.CurrentDNS[0] != "127.0.0.1" {
 		t.Fatalf("unexpected current DNS: %+v", status.CurrentDNS)
+	}
+
+	if len(status.IPv6DNS) != 1 || status.IPv6DNS[0] != "::1" {
+		t.Fatalf("unexpected IPv6 DNS: %+v", status.IPv6DNS)
 	}
 
 	if _, err := manager.Disconnect(context.Background()); err != nil {
@@ -389,5 +411,62 @@ func TestWindowsProxyProbeFailureCleansUp(t *testing.T) {
 
 	if _, statErr := os.Stat(configPath); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("proxy config should be cleaned up after failure, got %v", statErr)
+	}
+}
+
+func TestWindowsProxyStatusDetectsIPv6Leak(t *testing.T) {
+	statePath := filepath.Join(t.TempDir(), "system-dns.json")
+
+	runner := &fakeRunner{}
+	runner.run = func(name string, args ...string) (string, error) {
+		script := decodePowerShell(t, args)
+
+		switch {
+		case strings.Contains(script, "Get-Service -Name") && strings.Contains(script, "status ="):
+			return `COOLDNS_RESULT {"status":"Running"}` + "\n", nil
+		case strings.Contains(script, "Get-DnsClientServerAddress") && strings.Contains(script, "Get-NetAdapter"):
+			return `COOLDNS_RESULT {"interfaces":[{"alias":"Wi-Fi","index":7,"guid":"{11111111-2222-3333-4444-555555555555}","dhcp":true,"dns_servers":"127.0.0.1","ipv6_dns_servers":"fe80::1"}]}`, nil
+		default:
+			t.Fatalf("unexpected script: %s", script)
+			return "", nil
+		}
+	}
+
+	manager := &Manager{
+		Runner:    runner,
+		GOOS:      "windows",
+		StatePath: statePath,
+	}
+
+	state := State{
+		Platform:   "windows",
+		Method:     "proxy",
+		ProfileID:  "01PROFILE",
+		DNSID:      "027heq",
+		Name:       "Laptop",
+		ResolverIP: "3.6.74.129",
+		ListenAddr: "127.0.0.1:53",
+		AppliedAt:  "2026-12-21T15:33:03Z",
+	}
+
+	if err := manager.saveState(state); err != nil {
+		t.Fatalf("saveState: %v", err)
+	}
+
+	status, err := manager.Status(context.Background())
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+
+	if status.Connected {
+		t.Fatalf("expected Connected false when IPv6 DNS is not loopback: %+v", status)
+	}
+
+	if !status.ProxyRunning {
+		t.Fatalf("expected ProxyRunning true: %+v", status)
+	}
+
+	if len(status.IPv6DNS) != 1 || status.IPv6DNS[0] != "fe80::1" {
+		t.Fatalf("unexpected IPv6 DNS: %+v", status.IPv6DNS)
 	}
 }

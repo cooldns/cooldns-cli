@@ -246,6 +246,10 @@ func (a *App) runDNSStatus(ctx context.Context, global globals, args []string) i
 		fmt.Fprintf(a.Out, "Current DNS: %s\n", strings.Join(status.CurrentDNS, ", "))
 	}
 
+	if len(status.IPv6DNS) > 0 {
+		fmt.Fprintf(a.Out, "IPv6 DNS: %s\n", strings.Join(status.IPv6DNS, ", "))
+	}
+
 	if len(status.InstalledProfiles) > 0 {
 		fmt.Fprintf(a.Out, "Installed CoolDNS profiles: %s\n", strings.Join(status.InstalledProfiles, ", "))
 	}
