@@ -1,0 +1,228 @@
+package commands
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"runtime"
+	"strings"
+
+	"github.com/cooldns/cooldns-cli/internal/systemdns"
+)
+
+func (a *App) runConnect(ctx context.Context, global globals, args []string) int {
+	pos, values, err := parseFlags(args, map[string]flagSpec{
+		"yes": {Bool: true},
+	})
+	if err != nil {
+		return a.fail(err)
+	}
+
+	if len(pos) > 1 {
+		return a.fail(fmt.Errorf("unexpected argument %q", pos[1]))
+	}
+
+	client, cfg, err := a.loadClient(global)
+	if err != nil {
+		return a.fail(err)
+	}
+
+	if err := requireToken(client); err != nil {
+		return a.fail(err)
+	}
+
+	selector := ""
+	if len(pos) == 1 {
+		selector = pos[0]
+	}
+
+	profile, err := a.serviceFor(client).GetProfile(ctx, selectorFor(global, cfg, selector))
+	if err != nil {
+		return a.fail(err)
+	}
+
+	target := systemdns.Target{
+		ProfileID:       profile.ID,
+		DNSID:           profile.DNSID,
+		Name:            profile.Name,
+		DoHURL:          profile.DNS.DohURL,
+		DoTHostname:     profile.DNS.DotHostname,
+		ResolverIP:      profile.DNS.PlainIP,
+		MobileConfigURL: client.BaseURL + "/dns/" + profile.ID + "/profile.mobileconfig",
+	}
+
+	if !flagBool(values, "yes") {
+		fmt.Fprintf(a.Out, "Profile: %s (%s)\n", profile.Name, profile.DNSID)
+
+		if target.ResolverIP != "" {
+			fmt.Fprintf(a.Out, "Resolver IP: %s\n", target.ResolverIP)
+		}
+
+		if target.DoHURL != "" {
+			fmt.Fprintf(a.Out, "DoH URL: %s\n", target.DoHURL)
+		}
+
+		if target.DoTHostname != "" {
+			fmt.Fprintf(a.Out, "DoT hostname: %s\n", target.DoTHostname)
+		}
+
+		switch runtime.GOOS {
+		case "windows":
+			fmt.Fprintln(a.Out, "This sets IPv4 DNS on active network interfaces and registers the DoH template. Run it in an Administrator terminal.")
+		case "darwin":
+			fmt.Fprintln(a.Out, "This downloads a CoolDNS DNS configuration profile and opens System Settings so you can install it.")
+		case "linux":
+			fmt.Fprintln(a.Out, "This writes /etc/systemd/resolved.conf.d/cooldns.conf and restarts systemd-resolved. sudo will ask for your password.")
+		}
+
+		if !a.confirm("Continue? [y/N]: ") {
+			fmt.Fprintln(a.Out, "Cancelled.")
+			return 1
+		}
+	}
+
+	manager := systemdns.New()
+	manager.Progress = a.Out
+
+	state, err := manager.Connect(ctx, target)
+	if err != nil {
+		return a.fail(err)
+	}
+
+	if global.JSON {
+		writeJSON(a.Out, state)
+		return 0
+	}
+
+	fmt.Fprintf(a.Out, "Connected this device to %s (%s).\n", state.Name, state.DNSID)
+
+	switch state.Platform {
+	case "windows":
+		fmt.Fprintf(a.Out, "Updated IPv4 DNS on %d active interface(s) and registered the DoH template for %s.\n", len(state.WindowsInterfaces), state.ResolverIP)
+	case "darwin":
+		fmt.Fprintf(a.Out, "Installed the DNS profile %s.\n", "com.cooldns.profile."+strings.ToLower(state.ProfileID))
+	case "linux":
+		fmt.Fprintln(a.Out, "Wrote /etc/systemd/resolved.conf.d/cooldns.conf and restarted systemd-resolved.")
+	}
+
+	fmt.Fprintln(a.Out, "Run cooldns disconnect to restore the previous DNS settings.")
+	return 0
+}
+
+func (a *App) runDisconnect(ctx context.Context, global globals, args []string) int {
+	pos, values, err := parseFlags(args, map[string]flagSpec{
+		"yes": {Bool: true},
+	})
+	if err != nil {
+		return a.fail(err)
+	}
+
+	if len(pos) > 0 {
+		return a.fail(fmt.Errorf("unexpected argument %q", pos[0]))
+	}
+
+	if !flagBool(values, "yes") {
+		fmt.Fprintln(a.Out, "This restores the DNS settings saved by cooldns connect.")
+		fmt.Fprintln(a.Out, "Your administrator password may be requested.")
+
+		if !a.confirm("Restore the previous DNS settings? [y/N]: ") {
+			fmt.Fprintln(a.Out, "Cancelled.")
+			return 1
+		}
+	}
+
+	state, err := systemdns.New().Disconnect(ctx)
+	if errors.Is(err, systemdns.ErrNotConnected) {
+		fmt.Fprintln(a.Out, "This CLI has no saved connection to remove.")
+		return 0
+	}
+
+	if err != nil {
+		return a.fail(err)
+	}
+
+	if global.JSON {
+		writeJSON(a.Out, state)
+		return 0
+	}
+
+	fmt.Fprintf(a.Out, "Disconnected %s (%s) and restored the previous DNS settings.\n", state.Name, state.DNSID)
+	return 0
+}
+
+func (a *App) runDNSStatus(ctx context.Context, global globals, args []string) int {
+	pos, _, err := parseFlags(args, map[string]flagSpec{})
+	if err != nil {
+		return a.fail(err)
+	}
+
+	if len(pos) > 0 {
+		return a.fail(fmt.Errorf("unexpected argument %q", pos[0]))
+	}
+
+	status, err := systemdns.New().Status(ctx)
+	if err != nil {
+		return a.fail(err)
+	}
+
+	if global.JSON {
+		writeJSON(a.Out, status)
+		return 0
+	}
+
+	fmt.Fprintf(a.Out, "Platform: %s\n", status.Platform)
+	fmt.Fprintf(a.Out, "Connected: %s\n", yesNo(status.Connected))
+
+	if status.Name != "" {
+		fmt.Fprintf(a.Out, "Profile: %s (%s)\n", status.Name, status.DNSID)
+	}
+
+	if status.ResolverIP != "" {
+		fmt.Fprintf(a.Out, "Resolver IP: %s\n", status.ResolverIP)
+	}
+
+	if status.DoHURL != "" {
+		fmt.Fprintf(a.Out, "DoH URL: %s\n", status.DoHURL)
+	}
+
+	if status.DoTHostname != "" {
+		fmt.Fprintf(a.Out, "DoT hostname: %s\n", status.DoTHostname)
+	}
+
+	if status.AppliedAt != "" {
+		fmt.Fprintf(a.Out, "Applied: %s\n", status.AppliedAt)
+	}
+
+	if len(status.Interfaces) > 0 {
+		for _, iface := range status.Interfaces {
+			fmt.Fprintf(a.Out, "Interface %s: %s\n", iface.Alias, dash(strings.Join(iface.Servers, ", ")))
+		}
+	} else if len(status.CurrentDNS) > 0 {
+		fmt.Fprintf(a.Out, "Current DNS: %s\n", strings.Join(status.CurrentDNS, ", "))
+	}
+
+	if len(status.InstalledProfiles) > 0 {
+		fmt.Fprintf(a.Out, "Installed CoolDNS profiles: %s\n", strings.Join(status.InstalledProfiles, ", "))
+	}
+
+	if status.DNSOverTLS != "" {
+		fmt.Fprintf(a.Out, "DNS over TLS: %s\n", status.DNSOverTLS)
+	}
+
+	return 0
+}
+
+func (a *App) confirm(prompt string) bool {
+	fmt.Fprint(a.Out, prompt)
+
+	reader := bufio.NewReader(a.In)
+	line, err := reader.ReadString('\n')
+	if err != nil && strings.TrimSpace(line) == "" {
+		fmt.Fprintln(a.Out)
+		return false
+	}
+
+	answer := strings.ToLower(strings.TrimSpace(line))
+	return answer == "y" || answer == "yes"
+}

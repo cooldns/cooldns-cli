@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	mdns "github.com/miekg/dns"
 	"github.com/cooldns/cooldns-cli/internal/api"
+	mdns "github.com/miekg/dns"
 )
 
 func setupFakeServices(t *testing.T) (*Service, *httptest.Server) {

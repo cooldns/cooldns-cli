@@ -116,10 +116,12 @@ func (a *App) runSetup(ctx context.Context, global globals, args []string) int {
 
 	fmt.Fprintf(a.Out, "Profile: %s (%s)\n", setup.Name, setup.DNSID)
 	fmt.Fprintf(a.Out, "Region: %s\n", dash(setup.Region))
+	fmt.Fprintf(a.Out, "Resolver IP: %s\n", dash(setup.ResolverIP))
 	fmt.Fprintf(a.Out, "DoH URL: %s\n", setup.DoHURL)
 	fmt.Fprintf(a.Out, "DoT hostname: %s\n", dash(setup.DoTHostname))
 	fmt.Fprintf(a.Out, "iOS profile: %s\n", setup.MobileConfigURL)
 	fmt.Fprintf(a.Out, "Portal setup: %s\n", setup.PortalURL)
+	fmt.Fprintf(a.Out, "Connect this device: cooldns connect %s\n", setup.DNSID)
 	return 0
 }
 

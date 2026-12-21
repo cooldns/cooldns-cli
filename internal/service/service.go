@@ -134,6 +134,7 @@ type SetupInfo struct {
 	DNSID           string `json:"dns_id"`
 	Name            string `json:"name"`
 	Region          string `json:"region"`
+	ResolverIP      string `json:"resolver_ip"`
 	DoHURL          string `json:"doh_url"`
 	DoTHostname     string `json:"dot_hostname"`
 	MobileConfigURL string `json:"mobileconfig_url"`
@@ -151,6 +152,7 @@ func (s *Service) Setup(ctx context.Context, selector string) (*SetupInfo, error
 		DNSID:           profile.DNSID,
 		Name:            profile.Name,
 		Region:          profile.Region,
+		ResolverIP:      profile.DNS.PlainIP,
 		DoHURL:          profile.DNS.DohURL,
 		DoTHostname:     profile.DNS.DotHostname,
 		MobileConfigURL: s.Client.BaseURL + "/dns/" + profile.ID + "/profile.mobileconfig",

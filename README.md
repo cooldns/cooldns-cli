@@ -56,7 +56,10 @@ A profile selector is the profile id, the 6-character DNS id or the profile name
 ```sh
 cooldns profiles                                  # list profiles
 cooldns profiles show Home                        # one profile
-cooldns setup Home                                # DoH URL, DoT hostname, iOS profile, portal link
+cooldns setup Home                                # DoH URL, DoT hostname, resolver IP, iOS profile, portal link
+cooldns connect Home                              # set this computer's system DNS to the profile
+cooldns dns-status                                # show whether the CLI connection is active
+cooldns disconnect                                # restore the previous system DNS
 cooldns test ads.example.com --profile Home       # resolve through this profile's DoH endpoint
 cooldns logs Home --action blocked --limit 20
 cooldns block-reasons Home
@@ -79,6 +82,20 @@ cooldns benchmark Home --count 10                 # DoH and DoT latency for exam
 When the query is blocked and query logging is on, the CLI polls the logs endpoint for up to 15 seconds (the engine flushes logs every 10 seconds) and prints the block reason and the blocklist name. If query logging is off, the block reason is not available; the CLI says so.
 
 For query types other than A and AAAA the engine answers a blocked query with NXDOMAIN, which looks the same as a real NXDOMAIN. A is the reliable test. Queries sent by `test` and `benchmark` count against your normal per-IP and per-profile rate limits.
+
+### Connect this device
+
+`cooldns connect <profile>` sets the computer's system DNS to the chosen profile, using DNS over HTTPS or DNS over TLS (never plain DNS). It prints the resolver IP, DoH URL and DoT hostname, asks for confirmation, and `--yes` skips the prompt. `cooldns connect` on a machine that is already connected first removes the previous CoolDNS setup, then applies the new one.
+
+The CLI saves what it changed in `system-dns.json` next to the config file so `cooldns disconnect` can restore the previous DNS servers. `cooldns dns-status` (or `cooldns dns-status --json`) shows the saved connection, the current DNS servers and installed CoolDNS profiles.
+
+Platform support:
+
+- **Windows 11 (22H2 or later)**: run from an Administrator terminal (PowerShell or Windows Terminal). The CLI sets the resolver IP on active physical adapters, registers the per-profile DoH template with Windows, enables automatic DoH on each adapter and flushes the DNS cache. It refuses to run without Administrator rights and shows how to reopen the terminal elevated.
+- **macOS**: the CLI downloads the encrypted DNS configuration profile from the API and opens it in System Settings (Privacy and Security, Profiles). Approve the profile there; the CLI polls until it is installed, then saves the connection. `cooldns disconnect` removes the profile and asks for your administrator password. A browser may have its own DNS over HTTPS setting that still needs to be set separately.
+- **Linux**: systemd-resolved only. The CLI writes `/etc/systemd/resolved.conf.d/cooldns.conf` with `DNS=<resolver>#<DoT host>`, `DNSOverTLS=yes` and `Domains=~.`, then restarts systemd-resolved. It needs `sudo` and stops with a clear message when systemd-resolved is not active. `cooldns disconnect` restores the previous drop-in file (or removes it) and restarts the service.
+
+The CLI cannot change DNS on phones, routers or other machines, and it does not bypass browser-level settings such as Secure DNS in Chrome, Edge or Firefox. Use the portal Setup tab for those devices.
 
 ### Rule edits
 
@@ -136,7 +153,7 @@ Every write tool requires `confirm: true` in its arguments. Without it the serve
 
 ## Configuration
 
-Config file: `$COOLDNS_CONFIG_DIR/config.json`, or the usual user config directory under `cooldns/config.json`. It holds the token, the API base URL and an optional default profile, with mode 0600.
+Config file: `$COOLDNS_CONFIG_DIR/config.json`, or the usual user config directory under `cooldns/config.json`. It holds the token, the API base URL and an optional default profile, with mode 0600. The saved system DNS connection lives in `system-dns.json` in the same directory, also mode 0600.
 
 Environment variables:
 
