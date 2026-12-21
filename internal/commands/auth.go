@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/wanasma/cooldns-cli/internal/api"
-	"github.com/wanasma/cooldns-cli/internal/auth"
-	"github.com/wanasma/cooldns-cli/internal/config"
+	"github.com/cooldns/cooldns-cli/internal/api"
+	"github.com/cooldns/cooldns-cli/internal/auth"
+	"github.com/cooldns/cooldns-cli/internal/config"
 )
 
 func (a *App) runLogin(ctx context.Context, global globals, args []string) int {

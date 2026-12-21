@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/wanasma/cooldns-cli/internal/api"
-	"github.com/wanasma/cooldns-cli/internal/service"
+	"github.com/cooldns/cooldns-cli/internal/api"
+	"github.com/cooldns/cooldns-cli/internal/service"
 )
 
 func (a *App) runProfiles(ctx context.Context, global globals, args []string) int {

@@ -9,8 +9,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/wanasma/cooldns-cli/internal/api"
-	"github.com/wanasma/cooldns-cli/internal/service"
+	"github.com/cooldns/cooldns-cli/internal/api"
+	"github.com/cooldns/cooldns-cli/internal/service"
 )
 
 type Options struct {

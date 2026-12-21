@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/wanasma/cooldns-cli/internal/api"
-	dnsx "github.com/wanasma/cooldns-cli/internal/dns"
+	"github.com/cooldns/cooldns-cli/internal/api"
+	dnsx "github.com/cooldns/cooldns-cli/internal/dns"
 )
 
 type RuleResult struct {

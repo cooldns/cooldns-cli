@@ -1,4 +1,4 @@
-module github.com/wanasma/cooldns-cli
+module github.com/cooldns/cooldns-cli
 
 go 1.25.0
 

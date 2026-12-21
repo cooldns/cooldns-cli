@@ -10,7 +10,7 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/wanasma/cooldns-cli/internal/api"
+	"github.com/cooldns/cooldns-cli/internal/api"
 )
 
 type Options struct {

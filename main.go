@@ -4,7 +4,7 @@ import (
 	"context"
 	"os"
 
-	"github.com/wanasma/cooldns-cli/internal/commands"
+	"github.com/cooldns/cooldns-cli/internal/commands"
 )
 
 var version = "dev"

@@ -4,7 +4,7 @@ Command-line client and MCP server for CoolDNS DNS filtering profiles.
 
 One small Go binary, `cooldns`, with an `mcp` subcommand that speaks the Model Context Protocol over stdio.
 
-Access is currently in an admin-only beta on the CoolDNS API. Other accounts get a clear refusal until access is opened to every signed-in customer.
+Access is open to every signed-in registered CoolDNS account. Guests and the internal system account are excluded.
 
 ## Install
 
@@ -13,7 +13,7 @@ Download the archive for your platform from the GitHub Releases page and put `co
 Or build from source with Go 1.25 or newer:
 
 ```sh
-go install github.com/wanasma/cooldns-cli@latest
+go install github.com/cooldns/cooldns-cli@latest
 ```
 
 ## Sign in
@@ -30,7 +30,7 @@ The approval page is at `https://app.cooldns.one/device`. It works with email, G
 
 ### Personal access token
 
-Create a token in My account under "CLI and API tokens", then either paste it with:
+Create a token in My account under "AI Agent and MCP", then either paste it with:
 
 ```sh
 cooldns login --token <token>
@@ -101,7 +101,7 @@ claude mcp add --transport http cooldns https://mcp.cooldns.one/mcp \
   --header "Authorization: Bearer YOUR_TOKEN"
 ```
 
-Read tokens get the 8 read tools. Read and write tokens also get `add_rule`, `remove_rule` and `set_blocklist`, and every write tool requires `confirm: true`. MCP access is currently in an admin-only beta. The public setup guide is at https://cooldns.one/mcp/install.
+Read tokens get the 8 read tools. Read and write tokens also get `add_rule`, `remove_rule` and `set_blocklist`, and every write tool requires `confirm: true`. The public setup guide is at https://cooldns.one/mcp/install.
 
 ### Local stdio server (optional)
 

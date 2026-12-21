@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/wanasma/cooldns-cli/internal/mcp"
-	"github.com/wanasma/cooldns-cli/internal/service"
+	"github.com/cooldns/cooldns-cli/internal/mcp"
+	"github.com/cooldns/cooldns-cli/internal/service"
 )
 
 func (a *App) runRules(ctx context.Context, global globals, args []string) int {

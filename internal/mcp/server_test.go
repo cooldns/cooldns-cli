@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wanasma/cooldns-cli/internal/api"
-	"github.com/wanasma/cooldns-cli/internal/service"
+	"github.com/cooldns/cooldns-cli/internal/api"
+	"github.com/cooldns/cooldns-cli/internal/service"
 )
 
 func setupMCPFakeAPI(t *testing.T) (*service.Service, *[]map[string]any) {

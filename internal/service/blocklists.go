@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/wanasma/cooldns-cli/internal/api"
+	"github.com/cooldns/cooldns-cli/internal/api"
 )
 
 type BlocklistStatus struct {
