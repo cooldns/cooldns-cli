@@ -50,11 +50,10 @@ try {
     if ($prop6) { $nameServer6 = [string]$prop6.NameServer }
     $v6if = Get-NetIPInterface -InterfaceAlias $alias -AddressFamily IPv6 -ErrorAction SilentlyContinue
     $v6dhcp = if ($v6if) { [string]$v6if.Dhcp } else { 'Enabled' }
-    $v6idx = if ($v6if) { [int]$v6if.ifIndex } else { 0 }
     $ra6 = 'enabled'
-    if ($v6idx -gt 0) {
+    if ($v6if) {
       try {
-        $raOut = (& netsh interface ipv6 show interface "interface=$v6idx" 2>$null | Out-String)
+        $raOut = (& netsh interface ipv6 show interface $alias 2>$null | Out-String)
         if ($raOut -match 'RA Based DNS Config[^:]*:\s*(\w+)') { $ra6 = $Matches[1].ToLower() }
       } catch {}
     }
@@ -62,9 +61,15 @@ try {
     $applied += $row
     if ($v6if) {
       Set-NetIPInterface -InterfaceAlias $alias -AddressFamily IPv6 -Dhcp Disabled
-      if ($v6idx -gt 0) {
-        & netsh interface ipv6 set interface "interface=$v6idx" rabaseddnsconfig=disabled 2>$null | Out-Null
-        & netsh interface ipv6 set interface "interface=$v6idx" rabaseddnsconfig=disabled store=persistent 2>$null | Out-Null
+      $dhcpAfter = [string](Get-NetIPInterface -InterfaceAlias $alias -AddressFamily IPv6).Dhcp
+      if ($dhcpAfter -ne 'Disabled') { throw "Failed to disable IPv6 DHCP on interface $alias." }
+      & netsh interface ipv6 set interface $alias rabaseddnsconfig=disabled 2>$null | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "Failed to disable router-advertised DNS on interface $alias." }
+      & netsh interface ipv6 set interface $alias rabaseddnsconfig=disabled store=persistent 2>$null | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "Failed to save router-advertised DNS setting on interface $alias." }
+      $raAfter = (& netsh interface ipv6 show interface $alias 2>$null | Out-String)
+      if ($raAfter -match 'RA Based DNS Config[^:]*:\s*(\w+)' -and $Matches[1].ToLower() -ne 'disabled') {
+        throw "Failed to disable router-advertised DNS on interface $alias."
       }
     }
     & netsh interface ipv4 set dnsservers "name=$alias" source=static "address=$ip" register=primary validate=no | Out-Null
@@ -104,10 +109,9 @@ try {
     } catch {}
     try {
       $if6 = Get-NetIPInterface -InterfaceAlias ([string]$row.alias) -AddressFamily IPv6 -ErrorAction SilentlyContinue
-      $idx6 = if ($if6) { [int]$if6.ifIndex } else { 0 }
-      if ($row.ipv6_ra_dns -and $idx6 -gt 0) {
-        & netsh interface ipv6 set interface "interface=$idx6" "rabaseddnsconfig=$($row.ipv6_ra_dns)" 2>$null | Out-Null
-        & netsh interface ipv6 set interface "interface=$idx6" "rabaseddnsconfig=$($row.ipv6_ra_dns)" store=persistent 2>$null | Out-Null
+      if ($row.ipv6_ra_dns -and $if6) {
+        & netsh interface ipv6 set interface ([string]$row.alias) "rabaseddnsconfig=$($row.ipv6_ra_dns)" 2>$null | Out-Null
+        & netsh interface ipv6 set interface ([string]$row.alias) "rabaseddnsconfig=$($row.ipv6_ra_dns)" store=persistent 2>$null | Out-Null
       }
       if ($row.ipv6_net_dhcp -and $if6) {
         Set-NetIPInterface -InterfaceAlias ([string]$row.alias) -AddressFamily IPv6 -Dhcp ([string]$row.ipv6_net_dhcp) -ErrorAction SilentlyContinue
@@ -153,10 +157,9 @@ foreach ($row in $interfaces) {
   } catch {}
   try {
     $if6 = Get-NetIPInterface -InterfaceAlias $alias -AddressFamily IPv6 -ErrorAction SilentlyContinue
-    $idx6 = if ($if6) { [int]$if6.ifIndex } else { 0 }
-    if ($row.ipv6_ra_dns -and $idx6 -gt 0) {
-      & netsh interface ipv6 set interface "interface=$idx6" "rabaseddnsconfig=$($row.ipv6_ra_dns)" 2>$null | Out-Null
-      & netsh interface ipv6 set interface "interface=$idx6" "rabaseddnsconfig=$($row.ipv6_ra_dns)" store=persistent 2>$null | Out-Null
+    if ($row.ipv6_ra_dns -and $if6) {
+      & netsh interface ipv6 set interface $alias "rabaseddnsconfig=$($row.ipv6_ra_dns)" 2>$null | Out-Null
+      & netsh interface ipv6 set interface $alias "rabaseddnsconfig=$($row.ipv6_ra_dns)" store=persistent 2>$null | Out-Null
     }
     if ($row.ipv6_net_dhcp -and $if6) {
       Set-NetIPInterface -InterfaceAlias $alias -AddressFamily IPv6 -Dhcp ([string]$row.ipv6_net_dhcp) -ErrorAction SilentlyContinue

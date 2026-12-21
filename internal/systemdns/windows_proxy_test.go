@@ -114,8 +114,10 @@ func TestWindowsProxyConnectStatusAndDisconnect(t *testing.T) {
 				"-InterfaceAlias $alias -AddressFamily IPv6",
 				"Services\\Tcpip6\\Parameters\\Interfaces",
 				"Set-NetIPInterface -InterfaceAlias $alias -AddressFamily IPv6 -Dhcp Disabled",
-				"rabaseddnsconfig=disabled",
-				"rabaseddnsconfig=disabled store=persistent",
+				"$dhcpAfter -ne 'Disabled'",
+				"netsh interface ipv6 set interface $alias rabaseddnsconfig=disabled",
+				"netsh interface ipv6 set interface $alias rabaseddnsconfig=disabled store=persistent",
+				"RA Based DNS Config",
 			} {
 				if !strings.Contains(script, want) {
 					t.Fatalf("proxy connect script missing %q: %s", want, script)
