@@ -77,6 +77,19 @@ func TestWindowsProxyConnectStatusAndDisconnect(t *testing.T) {
 				t.Fatalf("disconnect payload is missing saved IPv6 DNS: %+v", payload)
 			}
 
+			if payload.Interfaces[0].IPv6NetDHCP != "Enabled" || payload.Interfaces[0].IPv6RADNS != "enabled" {
+				t.Fatalf("disconnect payload is missing saved IPv6 interface state: %+v", payload.Interfaces[0])
+			}
+
+			for _, want := range []string{
+				`rabaseddnsconfig=$($row.ipv6_ra_dns)`,
+				`-Dhcp ([string]$row.ipv6_net_dhcp)`,
+			} {
+				if !strings.Contains(script, want) {
+					t.Fatalf("proxy disconnect script missing %q: %s", want, script)
+				}
+			}
+
 			if strings.Contains(script, "Remove-DnsClientDohServerAddress") {
 				t.Fatalf("proxy disconnect script must not touch native DoH registration: %s", script)
 			}
@@ -100,6 +113,9 @@ func TestWindowsProxyConnectStatusAndDisconnect(t *testing.T) {
 				"$after6 -notcontains '::1'",
 				"-InterfaceAlias $alias -AddressFamily IPv6",
 				"Services\\Tcpip6\\Parameters\\Interfaces",
+				"Set-NetIPInterface -InterfaceAlias $alias -AddressFamily IPv6 -Dhcp Disabled",
+				"rabaseddnsconfig=disabled",
+				"rabaseddnsconfig=disabled store=persistent",
 			} {
 				if !strings.Contains(script, want) {
 					t.Fatalf("proxy connect script missing %q: %s", want, script)
@@ -115,7 +131,7 @@ func TestWindowsProxyConnectStatusAndDisconnect(t *testing.T) {
 			}
 
 			adaptersPointed = true
-			return `COOLDNS_RESULT {"interfaces":[{"alias":"Wi-Fi","index":7,"guid":"{11111111-2222-3333-4444-555555555555}","dhcp":true,"dns_servers":"192.168.1.1,8.8.8.8","ipv6_dhcp":false,"ipv6_dns_servers":"fe80::1"}]}`, nil
+			return `COOLDNS_RESULT {"interfaces":[{"alias":"Wi-Fi","index":7,"guid":"{11111111-2222-3333-4444-555555555555}","dhcp":true,"dns_servers":"192.168.1.1,8.8.8.8","ipv6_dhcp":false,"ipv6_dns_servers":"fe80::1","ipv6_net_dhcp":"Enabled","ipv6_ra_dns":"enabled"}]}`, nil
 		case strings.Contains(script, "Get-DnsClientServerAddress") && strings.Contains(script, "Get-NetAdapter"):
 			dns := "192.168.1.1"
 			ipv6 := "fe80::1"

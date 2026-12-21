@@ -45,6 +45,8 @@ type WindowsInterface struct {
 	DNSServers     []string `json:"dns_servers,omitempty"`
 	IPv6DHCP       bool     `json:"ipv6_dhcp,omitempty"`
 	IPv6DNSServers []string `json:"ipv6_dns_servers,omitempty"`
+	IPv6NetDHCP    string   `json:"ipv6_net_dhcp,omitempty"`
+	IPv6RADNS      string   `json:"ipv6_ra_dns,omitempty"`
 }
 
 type State struct {

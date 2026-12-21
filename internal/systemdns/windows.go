@@ -17,6 +17,8 @@ type windowsRow struct {
 	DNSServers     string `json:"dns_servers"`
 	IPv6DHCP       bool   `json:"ipv6_dhcp"`
 	IPv6DNSServers string `json:"ipv6_dns_servers"`
+	IPv6NetDHCP    string `json:"ipv6_net_dhcp"`
+	IPv6RADNS      string `json:"ipv6_ra_dns"`
 }
 
 type windowsDisconnectPayload struct {
@@ -212,6 +214,8 @@ func windowsStateFromRows(rows []windowsRow) *State {
 			DNSServers:     splitServers(row.DNSServers),
 			IPv6DHCP:       row.IPv6DHCP,
 			IPv6DNSServers: splitServers(row.IPv6DNSServers),
+			IPv6NetDHCP:    row.IPv6NetDHCP,
+			IPv6RADNS:      row.IPv6RADNS,
 		})
 	}
 
