@@ -36,7 +36,9 @@ func TestWindowsProxyConnectStatusAndDisconnect(t *testing.T) {
 			for _, want := range []string{
 				`C:\Program Files\CoolDNS\cooldns.exe`,
 				configPath,
+				statePath,
 				"proxy --config",
+				"--state",
 				"CoolDNSProxy",
 				"failureflag",
 			} {
@@ -95,6 +97,8 @@ func TestWindowsProxyConnectStatusAndDisconnect(t *testing.T) {
 			}
 
 			adaptersPointed = false
+			return "COOLDNS_RESULT ok\n", nil
+		case strings.Contains(script, "Stop-Service -Name $name") && strings.Contains(script, "Could not stop"):
 			return "COOLDNS_RESULT ok\n", nil
 		case strings.Contains(script, "sc.exe delete"):
 			serviceInstalled = false
@@ -429,6 +433,116 @@ func TestWindowsProxyProbeFailureCleansUp(t *testing.T) {
 
 	if _, statErr := os.Stat(configPath); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("proxy config should be cleaned up after failure, got %v", statErr)
+	}
+}
+
+func TestWindowsProxyReapplyScript(t *testing.T) {
+	payload := windowsDisconnectPayload{
+		ResolverIP: "3.6.74.129",
+		Interfaces: []WindowsInterface{{
+			Alias: "Wi-Fi",
+			GUID:  "{11111111-2222-3333-4444-555555555555}",
+		}},
+	}
+
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal state: %v", err)
+	}
+
+	script := windowsProxyReapplyScript(base64.StdEncoding.EncodeToString(raw), "127.0.0.1")
+	for _, want := range []string{
+		`$ip = '127.0.0.1'`,
+		"FromBase64String",
+		"Set-NetIPInterface -InterfaceAlias $alias -AddressFamily IPv6 -Dhcp Disabled -PolicyStore PersistentStore",
+		"netsh interface ipv6 set interface $alias rabaseddnsconfig=disabled store=persistent",
+		`netsh interface ipv4 set dnsservers "name=$alias" source=static "address=$ip" register=primary validate=no`,
+		`netsh interface ipv6 set dnsservers "name=$alias" source=static "address=::1" register=primary validate=no`,
+		"foreach ($server in $after6)",
+		"$server -ne '::1'",
+		"Clear-DnsClientCache",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("proxy reapply script missing %q: %s", want, script)
+		}
+	}
+
+	if strings.Contains(script, "Add-DnsClientDohServerAddress") {
+		t.Fatalf("proxy reapply script must not touch native DoH: %s", script)
+	}
+}
+
+func TestWindowsProxyNeedsRepair(t *testing.T) {
+	saved := []WindowsInterface{{Alias: "Wi-Fi", GUID: "{11111111-2222-3333-4444-555555555555}"}}
+	guid := "11111111-2222-3333-4444-555555555555"
+
+	cases := []struct {
+		name     string
+		adapters map[string]windowsAdapterDNS
+		want     bool
+	}{
+		{
+			name: "healthy loopback",
+			adapters: map[string]windowsAdapterDNS{
+				guid: {Up: true, IPv4: []string{"127.0.0.1"}, IPv6: []string{"::1"}},
+			},
+			want: false,
+		},
+		{
+			name: "healthy without IPv6 DNS",
+			adapters: map[string]windowsAdapterDNS{
+				guid: {Up: true, IPv4: []string{"127.0.0.1"}},
+			},
+			want: false,
+		},
+		{
+			name: "router IPv6 DNS returned",
+			adapters: map[string]windowsAdapterDNS{
+				guid: {Up: true, IPv4: []string{"127.0.0.1"}, IPv6: []string{"fe80::1"}},
+			},
+			want: true,
+		},
+		{
+			name: "IPv4 reverted to DHCP",
+			adapters: map[string]windowsAdapterDNS{
+				guid: {Up: true, IPv4: []string{"192.168.1.1"}, IPv6: []string{"::1"}},
+			},
+			want: true,
+		},
+		{
+			name: "IPv4 has an extra resolver",
+			adapters: map[string]windowsAdapterDNS{
+				guid: {Up: true, IPv4: []string{"127.0.0.1", "8.8.8.8"}, IPv6: []string{"::1"}},
+			},
+			want: true,
+		},
+		{
+			name: "IPv4 DNS missing",
+			adapters: map[string]windowsAdapterDNS{
+				guid: {Up: true, IPv6: []string{"::1"}},
+			},
+			want: true,
+		},
+		{
+			name: "adapter down",
+			adapters: map[string]windowsAdapterDNS{
+				guid: {Up: false, IPv4: []string{"192.168.1.1"}, IPv6: []string{"fe80::1"}},
+			},
+			want: false,
+		},
+		{
+			name:     "adapter missing",
+			adapters: map[string]windowsAdapterDNS{},
+			want:     false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := windowsProxyNeedsRepair(saved, tc.adapters, "127.0.0.1"); got != tc.want {
+				t.Fatalf("windowsProxyNeedsRepair() = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

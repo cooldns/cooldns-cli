@@ -60,7 +60,11 @@ try {
     $row = [pscustomobject]@{ alias = $alias; index = $idx; guid = $guid; dhcp = [string]::IsNullOrWhiteSpace($nameServer); dns_servers = ($servers -join ','); ipv6_dhcp = [string]::IsNullOrWhiteSpace($nameServer6); ipv6_dns_servers = ($servers6 -join ','); ipv6_net_dhcp = $v6dhcp; ipv6_ra_dns = $ra6 }
     $applied += $row
     if ($v6if) {
-      Set-NetIPInterface -InterfaceAlias $alias -AddressFamily IPv6 -Dhcp Disabled
+      try {
+        Set-NetIPInterface -InterfaceAlias $alias -AddressFamily IPv6 -Dhcp Disabled -PolicyStore PersistentStore -ErrorAction Stop
+      } catch {
+        Set-NetIPInterface -InterfaceAlias $alias -AddressFamily IPv6 -Dhcp Disabled -ErrorAction Stop
+      }
       $dhcpAfter = [string](Get-NetIPInterface -InterfaceAlias $alias -AddressFamily IPv6).Dhcp
       if ($dhcpAfter -ne 'Disabled') { throw "Failed to disable IPv6 DHCP on interface $alias." }
       & netsh interface ipv6 set interface $alias rabaseddnsconfig=disabled 2>$null | Out-Null
@@ -173,12 +177,89 @@ if ($failed.Count -gt 0) {
 }
 Write-Output 'COOLDNS_RESULT ok'`
 
+const windowsProxyReapplyTemplate = windowsAdminCheck + `
+$ip = '{{IP}}'
+$state = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{{STATE}}')) | ConvertFrom-Json
+$interfaces = @($state.interfaces)
+foreach ($row in $interfaces) {
+  $adapter = Get-NetAdapter -IncludeHidden | Where-Object { $_.InterfaceGuid -eq $row.guid } | Select-Object -First 1
+  if (-not $adapter) { continue }
+  if ($adapter.Status.ToString() -ne 'Up') { continue }
+  $alias = [string]$adapter.Name
+  $v6if = Get-NetIPInterface -InterfaceAlias $alias -AddressFamily IPv6 -ErrorAction SilentlyContinue
+  if ($v6if) {
+    try {
+      Set-NetIPInterface -InterfaceAlias $alias -AddressFamily IPv6 -Dhcp Disabled -PolicyStore PersistentStore -ErrorAction Stop
+    } catch {
+      Set-NetIPInterface -InterfaceAlias $alias -AddressFamily IPv6 -Dhcp Disabled -ErrorAction Stop
+    }
+    $dhcpAfter = [string](Get-NetIPInterface -InterfaceAlias $alias -AddressFamily IPv6).Dhcp
+    if ($dhcpAfter -ne 'Disabled') { throw "Failed to disable IPv6 DHCP on interface $alias." }
+    & netsh interface ipv6 set interface $alias rabaseddnsconfig=disabled 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Failed to disable router-advertised DNS on interface $alias." }
+    & netsh interface ipv6 set interface $alias rabaseddnsconfig=disabled store=persistent 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Failed to save router-advertised DNS setting on interface $alias." }
+  }
+  & netsh interface ipv4 set dnsservers "name=$alias" source=static "address=$ip" register=primary validate=no | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "Failed to set IPv4 DNS on interface $alias." }
+  & netsh interface ipv6 set dnsservers "name=$alias" source=static "address=::1" register=primary validate=no | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "Failed to set IPv6 DNS on interface $alias." }
+  $after = @((Get-DnsClientServerAddress -InterfaceAlias $alias -AddressFamily IPv4).ServerAddresses | Where-Object { $_ })
+  $after6 = @((Get-DnsClientServerAddress -InterfaceAlias $alias -AddressFamily IPv6).ServerAddresses | Where-Object { $_ })
+  if ($after -notcontains $ip) { throw "Failed to set IPv4 DNS on interface $alias." }
+  if ($after6 -notcontains '::1') { throw "Failed to set IPv6 DNS on interface $alias." }
+  foreach ($server in $after) {
+    if ($server -ne $ip) { throw "IPv4 DNS on interface $alias is not the local proxy." }
+  }
+  foreach ($server in $after6) {
+    if ($server -ne '::1') { throw "IPv6 DNS on interface $alias is not loopback." }
+  }
+}
+Clear-DnsClientCache
+Write-Output 'COOLDNS_RESULT ok'`
+
+const windowsProxyStopTemplate = windowsAdminCheck + `
+$name = '{{SERVICE}}'
+try {
+  $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+  if ($svc -and $svc.Status.ToString() -ne 'Stopped') {
+    Stop-Service -Name $name -Force -ErrorAction SilentlyContinue
+    for ($i = 0; $i -lt 20; $i++) {
+      Start-Sleep -Milliseconds 250
+      $current = Get-Service -Name $name -ErrorAction SilentlyContinue
+      if (-not $current -or $current.Status.ToString() -eq 'Stopped') { break }
+    }
+    $current = Get-Service -Name $name -ErrorAction SilentlyContinue
+    if ($current -and $current.Status.ToString() -ne 'Stopped') {
+      throw "Could not stop the CoolDNS local DNS proxy service."
+    }
+  }
+  Write-Output 'COOLDNS_RESULT ok'
+} catch {
+  Write-Output ('COOLDNS_ERROR ' + $_.Exception.Message)
+  exit 1
+}`
+
+const windowsProxyStartTemplate = windowsAdminCheck + `
+$name = '{{SERVICE}}'
+try {
+  $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+  if ($svc -and $svc.Status.ToString() -ne 'Running') {
+    Start-Service -Name $name
+  }
+  Write-Output 'COOLDNS_RESULT ok'
+} catch {
+  Write-Output ('COOLDNS_ERROR ' + $_.Exception.Message)
+  exit 1
+}`
+
 const windowsProxyInstallTemplate = windowsAdminCheck + `
 $name = '{{SERVICE}}'
 try {
   $exe = '{{EXE}}'
   $cfg = '{{CONFIG}}'
-  $bin = '"' + $exe + '" proxy --config "' + $cfg + '"'
+  $state = '{{STATE}}'
+  $bin = '"' + $exe + '" proxy --config "' + $cfg + '" --state "' + $state + '"'
   $existing = Get-Service -Name $name -ErrorAction SilentlyContinue
   if ($existing) {
     if ($existing.Status.ToString() -ne 'Stopped') {
@@ -269,14 +350,28 @@ func windowsProxyDisconnectScript(encodedState string) string {
 	return strings.ReplaceAll(windowsProxyDisconnectTemplate, "{{STATE}}", encodedState)
 }
 
-func windowsProxyInstallScript(exePath, configPath string) string {
+func windowsProxyReapplyScript(encodedState, ip string) string {
+	script := strings.ReplaceAll(windowsProxyReapplyTemplate, "{{STATE}}", encodedState)
+	return strings.ReplaceAll(script, "{{IP}}", quotePowerShellSingle(ip))
+}
+
+func windowsProxyInstallScript(exePath, configPath, statePath string) string {
 	script := strings.ReplaceAll(windowsProxyInstallTemplate, "{{SERVICE}}", quotePowerShellSingle(localproxy.WindowsServiceName))
 	script = strings.ReplaceAll(script, "{{EXE}}", quotePowerShellSingle(exePath))
-	return strings.ReplaceAll(script, "{{CONFIG}}", quotePowerShellSingle(configPath))
+	script = strings.ReplaceAll(script, "{{CONFIG}}", quotePowerShellSingle(configPath))
+	return strings.ReplaceAll(script, "{{STATE}}", quotePowerShellSingle(statePath))
 }
 
 func windowsProxyRemoveScript() string {
 	return strings.ReplaceAll(windowsProxyRemoveTemplate, "{{SERVICE}}", quotePowerShellSingle(localproxy.WindowsServiceName))
+}
+
+func windowsProxyStopScript() string {
+	return strings.ReplaceAll(windowsProxyStopTemplate, "{{SERVICE}}", quotePowerShellSingle(localproxy.WindowsServiceName))
+}
+
+func windowsProxyStartScript() string {
+	return strings.ReplaceAll(windowsProxyStartTemplate, "{{SERVICE}}", quotePowerShellSingle(localproxy.WindowsServiceName))
 }
 
 func windowsProxyStatusScript() string {
@@ -492,12 +587,20 @@ func (m *Manager) runWindowsResultScript(ctx context.Context, script, failMessag
 	return nil
 }
 
-func (m *Manager) installWindowsProxyService(ctx context.Context, exePath, configPath string) error {
-	return m.runWindowsResultScript(ctx, windowsProxyInstallScript(exePath, configPath), "could not install the CoolDNS local DNS proxy service")
+func (m *Manager) installWindowsProxyService(ctx context.Context, exePath, configPath, statePath string) error {
+	return m.runWindowsResultScript(ctx, windowsProxyInstallScript(exePath, configPath, statePath), "could not install the CoolDNS local DNS proxy service")
 }
 
 func (m *Manager) removeWindowsProxyService(ctx context.Context) error {
 	return m.runWindowsResultScript(ctx, windowsProxyRemoveScript(), "could not remove the CoolDNS local DNS proxy service")
+}
+
+func (m *Manager) stopWindowsProxyService(ctx context.Context) error {
+	return m.runWindowsResultScript(ctx, windowsProxyStopScript(), "could not stop the CoolDNS local DNS proxy service")
+}
+
+func (m *Manager) startWindowsProxyService(ctx context.Context) error {
+	return m.runWindowsResultScript(ctx, windowsProxyStartScript(), "could not start the CoolDNS local DNS proxy service")
 }
 
 func (m *Manager) connectWindowsProxy(ctx context.Context, target Target) (*State, error) {
@@ -512,6 +615,11 @@ func (m *Manager) connectWindowsProxy(ctx context.Context, target Target) (*Stat
 	}
 
 	configPath, err := m.proxyConfigPath()
+	if err != nil {
+		return nil, err
+	}
+
+	statePath, err := m.statePath()
 	if err != nil {
 		return nil, err
 	}
@@ -539,7 +647,7 @@ func (m *Manager) connectWindowsProxy(ctx context.Context, target Target) (*Stat
 
 	m.progressf("Installing the CoolDNS local DNS proxy service...\n")
 
-	if err := m.installWindowsProxyService(ctx, exePath, configPath); err != nil {
+	if err := m.installWindowsProxyService(ctx, exePath, configPath, statePath); err != nil {
 		cleanup()
 		return nil, err
 	}
@@ -570,6 +678,10 @@ func (m *Manager) runPowerShellScriptRows(ctx context.Context, script, failMessa
 }
 
 func (m *Manager) disconnectWindowsProxy(ctx context.Context, state *State) error {
+	if err := m.stopWindowsProxyService(ctx); err != nil {
+		return err
+	}
+
 	payload := windowsDisconnectPayload{
 		ResolverIP: state.ResolverIP,
 		Interfaces: state.WindowsInterfaces,
@@ -584,18 +696,22 @@ func (m *Manager) disconnectWindowsProxy(ctx context.Context, state *State) erro
 	out, runErr := m.runPowerShellRaw(ctx, script)
 
 	if hasMarker(out, "COOLDNS_ADMIN_REQUIRED") {
+		_ = m.startWindowsProxyService(ctx)
 		return ErrAdminRequired
 	}
 
 	if msg, ok := markerValue(out, "COOLDNS_ERROR "); ok && msg != "" {
+		_ = m.startWindowsProxyService(ctx)
 		return errors.New(msg)
 	}
 
 	if runErr != nil {
+		_ = m.startWindowsProxyService(ctx)
 		return fmt.Errorf("could not restore Windows DNS settings: %w", runErr)
 	}
 
 	if !hasMarker(out, "COOLDNS_RESULT") {
+		_ = m.startWindowsProxyService(ctx)
 		return errors.New("could not restore Windows DNS settings: the command returned no result")
 	}
 

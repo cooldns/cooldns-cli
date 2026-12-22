@@ -12,11 +12,13 @@ import (
 
 	"github.com/cooldns/cooldns-cli/internal/config"
 	"github.com/cooldns/cooldns-cli/internal/localproxy"
+	"github.com/cooldns/cooldns-cli/internal/systemdns"
 )
 
 func (a *App) runProxy(ctx context.Context, global globals, args []string) int {
 	pos, values, err := parseFlags(args, map[string]flagSpec{
 		"config": {},
+		"state":  {},
 	})
 	if err != nil {
 		return a.fail(err)
@@ -46,13 +48,22 @@ func (a *App) runProxy(ctx context.Context, global globals, args []string) int {
 		return a.fail(fmt.Errorf("could not parse the proxy configuration: %w", err))
 	}
 
-	server, err := localproxy.NewServer(cfg, log.New(a.Err, "", log.LstdFlags))
+	logger := log.New(a.Err, "", log.LstdFlags)
+	server, err := localproxy.NewServer(cfg, logger)
 	if err != nil {
 		return a.fail(err)
 	}
 
 	if localproxy.IsWindowsService() {
-		if err := localproxy.RunWindowsService(localproxy.WindowsServiceName, server.Run); err != nil {
+		statePath := strings.TrimSpace(values["state"])
+		run := func(runCtx context.Context) error {
+			if statePath != "" {
+				go systemdns.RunWindowsProxyGuard(runCtx, statePath, server.ListenAddr(), logger.Printf)
+			}
+			return server.Run(runCtx)
+		}
+
+		if err := localproxy.RunWindowsService(localproxy.WindowsServiceName, run); err != nil {
 			return a.fail(err)
 		}
 
