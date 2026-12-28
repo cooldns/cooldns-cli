@@ -39,23 +39,44 @@ type Account struct {
 }
 
 type Profile struct {
-	ID               string       `json:"id"`
-	DNSID            string       `json:"dns_id"`
-	Name             string       `json:"name"`
-	Plan             string       `json:"plan"`
-	MonthlyQuota     int          `json:"monthly_quota"`
-	QueryLogging     bool         `json:"query_logging"`
-	YouTubeAdReroute bool         `json:"youtube_ad_reroute"`
-	Timezone         string       `json:"timezone"`
-	CustomRules      string       `json:"custom_rules"`
-	Allowlist        string       `json:"allowlist"`
-	BlocklistIDs     []int        `json:"blocklist_ids"`
-	Blocklists       []Blocklist  `json:"blocklists"`
-	Usage            ProfileUsage `json:"usage"`
-	Region           string       `json:"region"`
-	RegionLabel      string       `json:"region_label"`
-	DNS              DNSInfo      `json:"dns"`
-	CreatedAt        string       `json:"created_at"`
+	ID               string            `json:"id"`
+	DNSID            string            `json:"dns_id"`
+	Name             string            `json:"name"`
+	Plan             string            `json:"plan"`
+	MonthlyQuota     int               `json:"monthly_quota"`
+	QueryLogging     bool              `json:"query_logging"`
+	YouTubeAdReroute bool              `json:"youtube_ad_reroute"`
+	Timezone         string            `json:"timezone"`
+	CustomRules      string            `json:"custom_rules"`
+	Allowlist        string            `json:"allowlist"`
+	BlocklistIDs     []int             `json:"blocklist_ids"`
+	Blocklists       []Blocklist       `json:"blocklists"`
+	ParentalSettings *ParentalSettings `json:"parental_settings"`
+	Usage            ProfileUsage      `json:"usage"`
+	Region           string            `json:"region"`
+	RegionLabel      string            `json:"region_label"`
+	DNS              DNSInfo           `json:"dns"`
+	CreatedAt        string            `json:"created_at"`
+}
+
+type ParentalSettings struct {
+	Ads                bool               `json:"ads"`
+	Trackers           bool               `json:"trackers"`
+	Malware            bool               `json:"malware"`
+	Family             bool               `json:"family"`
+	Categories         []string           `json:"categories"`
+	Apps               []string           `json:"apps"`
+	RecreationWindows  []RecreationWindow `json:"recreation_windows"`
+	Timezone           string             `json:"timezone"`
+	SafeSearch         bool               `json:"safesearch"`
+	YouTubeRestricted  bool               `json:"youtube_restricted"`
+	AllowTrackingLinks bool               `json:"allow_tracking_links"`
+}
+
+type RecreationWindow struct {
+	Days  []int  `json:"days"`
+	Start string `json:"start"`
+	End   string `json:"end"`
 }
 
 type ProfileUsage struct {

@@ -231,6 +231,7 @@ var toolOrder = []string{
 	"add_rule",
 	"remove_rule",
 	"set_blocklist",
+	"set_parental",
 }
 
 func buildTools(allowWrite bool) map[string]tool {
@@ -583,6 +584,60 @@ func buildTools(allowWrite bool) map[string]tool {
 				return nil, errors.New("enabled is required")
 			}
 			result, err := svc.SetBlocklist(ctx, args.Profile, args.Blocklist, *args.Enabled)
+			if err != nil {
+				return nil, err
+			}
+			return &toolResponse{Data: result, Summary: result.Message}, nil
+		},
+	})
+
+	add(tool{
+		definition: Tool{
+			Name:        "set_parental",
+			Description: "Set parental controls on a profile: apps that stay blocked outside recreation time and the recreation windows when they open. Uses the account timezone. Requires confirm=true.",
+			InputSchema: objectSchema(map[string]any{
+				"profile": stringProp("Profile name, dns id or id."),
+				"apps": map[string]any{
+					"type":        "array",
+					"description": "App slugs such as roblox or tiktok. Replaces the current list when provided.",
+					"items":       map[string]any{"type": "string"},
+				},
+				"recreation_windows": map[string]any{
+					"type":        "array",
+					"description": "Windows when recreation-exempt apps open, using the account timezone. Days use 1 (Monday) to 7 (Sunday), times use 24 hour HH:MM. Replaces the current list when provided.",
+					"items": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"days": map[string]any{
+								"type":  "array",
+								"items": map[string]any{"type": "integer", "minimum": 1, "maximum": 7},
+							},
+							"start": stringProp("Start time HH:MM."),
+							"end":   stringProp("End time HH:MM."),
+						},
+						"required": []string{"days", "start", "end"},
+					},
+				},
+				"confirm": confirmProp(),
+			}, []string{"confirm"}),
+		},
+		handler: func(ctx context.Context, svc *service.Service, raw json.RawMessage) (*toolResponse, error) {
+			var args struct {
+				Profile           string                  `json:"profile"`
+				Apps              *[]string               `json:"apps"`
+				RecreationWindows *[]api.RecreationWindow `json:"recreation_windows"`
+				Confirm           bool                    `json:"confirm"`
+			}
+			if err := decodeArgs(raw, &args); err != nil {
+				return nil, err
+			}
+			if !args.Confirm {
+				return nil, errors.New("Set confirm=true to apply this change.")
+			}
+			if args.Apps == nil && args.RecreationWindows == nil {
+				return nil, errors.New("apps or recreation_windows is required")
+			}
+			result, err := svc.SetParental(ctx, args.Profile, args.Apps, args.RecreationWindows)
 			if err != nil {
 				return nil, err
 			}

@@ -25,7 +25,20 @@ func setupMCPFakeAPI(t *testing.T) (*service.Service, *[]map[string]any) {
 		"custom_rules":  "",
 		"allowlist":     "",
 		"blocklist_ids": []int{},
-		"dns":           map[string]any{"doh_url": "http://127.0.0.1:1", "dot_hostname": ""},
+		"parental_settings": map[string]any{
+			"ads":                  false,
+			"trackers":             false,
+			"malware":              false,
+			"family":               true,
+			"categories":           []string{"social"},
+			"apps":                 []string{"tiktok"},
+			"recreation_windows":   []any{},
+			"timezone":             "Asia/Kuala_Lumpur",
+			"safesearch":           true,
+			"youtube_restricted":   false,
+			"allow_tracking_links": false,
+		},
+		"dns": map[string]any{"doh_url": "http://127.0.0.1:1", "dot_hostname": ""},
 	}
 	patches := []map[string]any{}
 
@@ -142,7 +155,7 @@ func TestReadOnlyToolsAndProfileList(t *testing.T) {
 	names := toolNames(responses[1])
 
 	for _, name := range names {
-		if name == "add_rule" || name == "remove_rule" || name == "set_blocklist" {
+		if name == "add_rule" || name == "remove_rule" || name == "set_blocklist" || name == "set_parental" {
 			t.Fatalf("write tool %q should not be exposed without --allow-write", name)
 		}
 	}
@@ -197,6 +210,85 @@ func TestWriteToolsRequireConfirm(t *testing.T) {
 
 	if len(*patches) != 1 || (*patches)[0]["custom_rules"] != "||ads.example.com^" {
 		t.Fatalf("unexpected API patch: %v", *patches)
+	}
+}
+
+func TestSetParentalToolRequiresConfirmAndMerges(t *testing.T) {
+	svc, patches := setupMCPFakeAPI(t)
+
+	responses := callMCP(t, svc, true, []string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"set_parental","arguments":{"profile":"Home","apps":["roblox"],"recreation_windows":[{"days":[1,5],"start":"19:00","end":"20:00"}]}}}`,
+	})
+
+	names := toolNames(responses[0])
+	found := false
+	for _, name := range names {
+		if name == "set_parental" {
+			found = true
+		}
+	}
+
+	if !found {
+		t.Fatalf("set_parental should be exposed with --allow-write: %v", names)
+	}
+
+	text, isError := resultText(responses[1])
+	if !isError || !strings.Contains(text, "confirm=true") {
+		t.Fatalf("expected confirm refusal, got %q %v", text, isError)
+	}
+
+	if len(*patches) != 0 {
+		t.Fatalf("unconfirmed parental write reached the API: %v", *patches)
+	}
+
+	responses = callMCP(t, svc, true, []string{
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"set_parental","arguments":{"profile":"Home","apps":["roblox"],"recreation_windows":[{"days":[1,5],"start":"19:00","end":"20:00"}],"confirm":true}}}`,
+	})
+
+	text, isError = resultText(responses[0])
+	if isError || !strings.Contains(text, "Updated parental controls") {
+		t.Fatalf("unexpected confirmed parental output: %q %v", text, isError)
+	}
+
+	if len(*patches) != 1 {
+		t.Fatalf("expected one API patch, got %v", *patches)
+	}
+
+	settings, ok := (*patches)[0]["parental_settings"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected parental_settings patch, got %v", (*patches)[0])
+	}
+
+	if settings["family"] != true || settings["safesearch"] != true {
+		t.Fatalf("existing parental flags were not preserved: %v", settings)
+	}
+
+	apps, _ := settings["apps"].([]any)
+	if len(apps) != 1 || apps[0] != "roblox" {
+		t.Fatalf("unexpected apps patch: %v", settings["apps"])
+	}
+
+	windows, _ := settings["recreation_windows"].([]any)
+	if len(windows) != 1 {
+		t.Fatalf("unexpected windows patch: %v", settings["recreation_windows"])
+	}
+}
+
+func TestSetParentalRequiresAppsOrWindows(t *testing.T) {
+	svc, patches := setupMCPFakeAPI(t)
+
+	responses := callMCP(t, svc, true, []string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"set_parental","arguments":{"profile":"Home","confirm":true}}}`,
+	})
+
+	text, isError := resultText(responses[0])
+	if !isError || !strings.Contains(text, "apps or recreation_windows is required") {
+		t.Fatalf("expected missing field error, got %q %v", text, isError)
+	}
+
+	if len(*patches) != 0 {
+		t.Fatalf("empty set_parental reached the API: %v", *patches)
 	}
 }
 

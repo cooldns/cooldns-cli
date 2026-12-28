@@ -52,10 +52,23 @@ func setupFakeServices(t *testing.T) (*Service, *httptest.Server) {
 		"allowlist":     "",
 		"blocklist_ids": []int{1},
 		"blocklists":    []any{},
-		"dns":           map[string]any{"doh_url": doh.URL, "dot_hostname": ""},
-		"usage":         map[string]any{"queries": 0, "quota": 0, "unlimited": true},
-		"region":        "sg",
-		"region_label":  "Singapore",
+		"parental_settings": map[string]any{
+			"ads":                  false,
+			"trackers":             false,
+			"malware":              false,
+			"family":               true,
+			"categories":           []string{"gambling"},
+			"apps":                 []string{"tiktok"},
+			"recreation_windows":   []any{},
+			"timezone":             "Asia/Kuala_Lumpur",
+			"safesearch":           true,
+			"youtube_restricted":   false,
+			"allow_tracking_links": false,
+		},
+		"dns":          map[string]any{"doh_url": doh.URL, "dot_hostname": ""},
+		"usage":        map[string]any{"queries": 0, "quota": 0, "unlimited": true},
+		"region":       "sg",
+		"region_label": "Singapore",
 	}
 
 	var patches []map[string]any

@@ -122,7 +122,7 @@ claude mcp add --transport http cooldns https://mcp.cooldns.one/mcp \
   --header "Authorization: Bearer YOUR_TOKEN"
 ```
 
-Read tokens get the 8 read tools. Read and write tokens also get `add_rule`, `remove_rule` and `set_blocklist`, and every write tool requires `confirm: true`. The public setup guide is at https://cooldns.one/mcp/install.
+Read tokens get the 8 read tools. Read and write tokens also get `add_rule`, `remove_rule`, `set_blocklist` and `set_parental`, and every write tool requires `confirm: true`. The public setup guide is at https://cooldns.one/mcp/install.
 
 ### Local stdio server (optional)
 
@@ -152,6 +152,7 @@ Write tools are only listed with `--allow-write`:
 - `add_rule` (`block` or `allow`)
 - `remove_rule`
 - `set_blocklist`
+- `set_parental` (parental apps and recreation windows)
 
 Every write tool requires `confirm: true` in its arguments. Without it the server returns an error and does not call the API. A read-only token is rejected by the API as the final guard.
 

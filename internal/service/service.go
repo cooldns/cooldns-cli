@@ -33,8 +33,8 @@ func FriendlyError(err error) string {
 		switch {
 		case apiErr.Status == 401:
 			return "Your sign-in expired. Run cooldns login again or set a fresh token."
-		case apiErr.Status == 403 && strings.Contains(lower, "not enabled for this account"):
-			return "CLI access is not enabled for this account yet."
+		case apiErr.Status == 403 && (strings.Contains(lower, "not available for this account") || strings.Contains(lower, "not enabled for this account")):
+			return "CLI access is not available for this account."
 		case apiErr.Status == 403 && strings.Contains(lower, "read-only"):
 			return "This token is read-only. Create a read and write token in My account."
 		}
