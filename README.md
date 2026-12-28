@@ -30,7 +30,7 @@ The approval page is at `https://app.cooldns.one/device`. It works with email, G
 
 ### Personal access token
 
-Create a token in My account under "AI Agent and MCP", then either paste it with:
+Create a token in My account under "MCP and CLI", then either paste it with:
 
 ```sh
 cooldns login --token <token>
@@ -42,7 +42,7 @@ or pass it through the environment for scripts, CI and MCP:
 export COOLDNS_TOKEN=<token>
 ```
 
-Tokens expire 30 days after creation. A read-only token can view profiles, logs and test domains. A read and write token can also change custom rules and blocklists.
+Tokens created by `cooldns login` stay active until you revoke them. Personal access tokens expire according to the expiry you choose in the portal. A read-only token can view profiles, logs and test domains. A read and write token can also change custom rules and blocklists.
 
 ```sh
 cooldns logout      # revokes the token and clears the stored copy
@@ -115,7 +115,7 @@ claude mcp add --transport http --scope user cooldns https://mcp.cooldns.one/mcp
 
 Run `/mcp` in Claude Code and choose Authenticate. Claude web and desktop, ChatGPT (supported workspaces), Codex, Gemini CLI, VS Code, Cursor and other remote MCP clients can use the same URL with OAuth. The server supports Dynamic Client Registration and Client ID Metadata Documents.
 
-Clients that only accept an Authorization header can create a read or read and write token in My account under "AI Agent and MCP":
+Clients that only accept an Authorization header can create a read or read and write token in My account under "MCP and CLI":
 
 ```sh
 claude mcp add --transport http cooldns https://mcp.cooldns.one/mcp \
