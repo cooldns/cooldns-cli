@@ -62,6 +62,21 @@ func setupMCPFakeAPI(t *testing.T) (*service.Service, *[]map[string]any) {
 
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": profile})
 	})
+	mux.HandleFunc("/profiles/p1/logs", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+
+		if r.Method == http.MethodDelete {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"cleared":               true,
+				"query_logs_deleted":    3,
+				"block_reasons_deleted": 2,
+				"cleared_at":            "2026-12-29T09:00:00+00:00",
+			})
+			return
+		}
+
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{}, "logging_enabled": true, "retention_days": 7})
+	})
 
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
@@ -155,7 +170,7 @@ func TestReadOnlyToolsAndProfileList(t *testing.T) {
 	names := toolNames(responses[1])
 
 	for _, name := range names {
-		if name == "add_rule" || name == "remove_rule" || name == "set_blocklist" || name == "set_parental" {
+		if name == "add_rule" || name == "remove_rule" || name == "set_blocklist" || name == "set_parental" || name == "clear_logs" {
 			t.Fatalf("write tool %q should not be exposed without --allow-write", name)
 		}
 	}
@@ -306,5 +321,40 @@ func TestUnknownMethodReturnsRPCError(t *testing.T) {
 
 	if errorValue["code"] != float64(-32601) {
 		t.Fatalf("unexpected error code: %v", errorValue["code"])
+	}
+}
+
+func TestClearLogsToolRequiresConfirm(t *testing.T) {
+	svc, _ := setupMCPFakeAPI(t)
+
+	responses := callMCP(t, svc, true, []string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"clear_logs","arguments":{"profile":"Home"}}}`,
+	})
+
+	names := toolNames(responses[0])
+	found := false
+	for _, name := range names {
+		if name == "clear_logs" {
+			found = true
+		}
+	}
+
+	if !found {
+		t.Fatalf("clear_logs should be exposed with --allow-write: %v", names)
+	}
+
+	text, isError := resultText(responses[1])
+	if !isError || !strings.Contains(text, "confirm=true") {
+		t.Fatalf("expected confirm refusal, got %q %v", text, isError)
+	}
+
+	responses = callMCP(t, svc, true, []string{
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"clear_logs","arguments":{"profile":"Home","confirm":true}}}`,
+	})
+
+	text, isError = resultText(responses[0])
+	if isError || !strings.Contains(text, "Cleared 3 query log row(s) and 2 block reason row(s)") {
+		t.Fatalf("unexpected confirmed clear output: %q %v", text, isError)
 	}
 }

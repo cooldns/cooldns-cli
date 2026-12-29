@@ -63,6 +63,7 @@ cooldns dns-status                                # show whether the CLI connect
 cooldns disconnect                                # restore the previous system DNS
 cooldns test ads.example.com --profile Home       # resolve through this profile's DoH endpoint
 cooldns logs Home --action blocked --limit 20
+cooldns logs clear Home --yes                 # delete stored query logs and block reason totals
 cooldns block-reasons Home
 cooldns top-domains Home
 cooldns rules Home                                # custom rules and allowlist
@@ -122,7 +123,7 @@ claude mcp add --transport http cooldns https://mcp.cooldns.one/mcp \
   --header "Authorization: Bearer YOUR_TOKEN"
 ```
 
-Read tokens get the 8 read tools. Read and write tokens also get `add_rule`, `remove_rule`, `set_blocklist` and `set_parental`, and every write tool requires `confirm: true`. The public setup guide is at https://cooldns.one/mcp/install.
+Read tokens get the 8 read tools. Read and write tokens also get `add_rule`, `remove_rule`, `set_blocklist`, `set_parental` and `clear_logs`, and every write tool requires `confirm: true`. The public setup guide is at https://cooldns.one/mcp/install.
 
 ### Local stdio server (optional)
 
@@ -153,6 +154,7 @@ Write tools are only listed with `--allow-write`:
 - `remove_rule`
 - `set_blocklist`
 - `set_parental` (parental apps and recreation windows)
+- `clear_logs` (delete query logs and block reason totals without resetting monthly usage)
 
 Every write tool requires `confirm: true` in its arguments. Without it the server returns an error and does not call the API. A read-only token is rejected by the API as the final guard.
 

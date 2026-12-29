@@ -232,6 +232,7 @@ var toolOrder = []string{
 	"remove_rule",
 	"set_blocklist",
 	"set_parental",
+	"clear_logs",
 }
 
 func buildTools(allowWrite bool) map[string]tool {
@@ -638,6 +639,34 @@ func buildTools(allowWrite bool) map[string]tool {
 				return nil, errors.New("apps or recreation_windows is required")
 			}
 			result, err := svc.SetParental(ctx, args.Profile, args.Apps, args.RecreationWindows)
+			if err != nil {
+				return nil, err
+			}
+			return &toolResponse{Data: result, Summary: result.Message}, nil
+		},
+	})
+
+	add(tool{
+		definition: Tool{
+			Name:        "clear_logs",
+			Description: "Delete query logs and block reason history for a profile without resetting monthly usage quota. Requires confirm=true.",
+			InputSchema: objectSchema(map[string]any{
+				"profile": stringProp("Profile name, dns id or id."),
+				"confirm": confirmProp(),
+			}, []string{"confirm"}),
+		},
+		handler: func(ctx context.Context, svc *service.Service, raw json.RawMessage) (*toolResponse, error) {
+			var args struct {
+				Profile string `json:"profile"`
+				Confirm bool   `json:"confirm"`
+			}
+			if err := decodeArgs(raw, &args); err != nil {
+				return nil, err
+			}
+			if !args.Confirm {
+				return nil, errors.New("Set confirm=true to apply this change.")
+			}
+			result, err := svc.ClearLogs(ctx, args.Profile)
 			if err != nil {
 				return nil, err
 			}

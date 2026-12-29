@@ -123,6 +123,7 @@ Usage:
   cooldns proxy [--config <path>]               Run the local DNS over HTTPS proxy (used by Windows 10)
   cooldns test <domain> [--type A] [--profile]   Test a domain through the profile DoH endpoint
   cooldns logs [profile] [--action] [--search] [--limit]
+  cooldns logs clear [profile] [--yes]         Delete stored query logs and block reason totals
   cooldns block-reasons [profile]
   cooldns top-domains [profile]
   cooldns rules [profile]                        Show custom rules and allowlist

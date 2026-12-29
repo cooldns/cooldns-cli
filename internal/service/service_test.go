@@ -99,6 +99,16 @@ func setupFakeServices(t *testing.T) (*Service, *httptest.Server) {
 		writeJSONTest(w, map[string]any{"data": profile})
 	})
 	mux.HandleFunc("/profiles/01PROFILE0000000000000000/logs", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			writeJSONTest(w, map[string]any{
+				"cleared":               true,
+				"query_logs_deleted":    3,
+				"block_reasons_deleted": 2,
+				"cleared_at":            "2026-12-29T09:00:00+00:00",
+			})
+			return
+		}
+
 		search := r.URL.Query().Get("search")
 
 		rows := []any{}
@@ -308,5 +318,22 @@ func TestBenchmark(t *testing.T) {
 
 	if len(results) != 1 || results[0].Protocol != "DoH" || results[0].Success != 2 {
 		t.Fatalf("unexpected benchmark results: %+v", results)
+	}
+}
+
+func TestClearLogs(t *testing.T) {
+	svc, _ := setupFakeServices(t)
+
+	result, err := svc.ClearLogs(context.Background(), "Home")
+	if err != nil {
+		t.Fatalf("ClearLogs: %v", err)
+	}
+
+	if result.QueryLogsDeleted != 3 || result.BlockReasonsDeleted != 2 {
+		t.Fatalf("unexpected clear result: %+v", result)
+	}
+
+	if !strings.Contains(result.Message, "Cleared 3 query log row(s) and 2 block reason row(s)") {
+		t.Fatalf("unexpected message: %q", result.Message)
 	}
 }

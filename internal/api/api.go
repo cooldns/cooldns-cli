@@ -287,6 +287,20 @@ func (c *Client) Logs(ctx context.Context, profileID string, action, search stri
 	return &response, nil
 }
 
+func (c *Client) ClearLogs(ctx context.Context, profileID string) (*ClearLogsResponse, error) {
+	raw, err := c.request(ctx, http.MethodDelete, "/profiles/"+url.PathEscape(profileID)+"/logs", nil, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	response, err := decode[ClearLogsResponse](raw)
+	if err != nil {
+		return nil, err
+	}
+
+	return &response, nil
+}
+
 func (c *Client) BlockReasons(ctx context.Context, profileID string) (*BlockReasonsResponse, error) {
 	raw, err := c.request(ctx, http.MethodGet, "/profiles/"+url.PathEscape(profileID)+"/block-reasons", nil, nil)
 	if err != nil {

@@ -180,6 +180,10 @@ func (a *App) runTest(ctx context.Context, global globals, args []string) int {
 }
 
 func (a *App) runLogs(ctx context.Context, global globals, args []string) int {
+	if len(args) > 0 && args[0] == "clear" {
+		return a.runClearLogs(ctx, global, args[1:])
+	}
+
 	pos, values, err := parseFlags(args, map[string]flagSpec{
 		"action": {},
 		"search": {},
@@ -262,6 +266,64 @@ func (a *App) runLogs(ctx context.Context, global globals, args []string) int {
 	}
 
 	_ = table.Flush()
+	return 0
+}
+
+func (a *App) runClearLogs(ctx context.Context, global globals, args []string) int {
+	pos, values, err := parseFlags(args, map[string]flagSpec{
+		"yes": {Bool: true},
+	})
+	if err != nil {
+		return a.fail(err)
+	}
+
+	if len(pos) > 1 {
+		return a.fail(fmt.Errorf("unexpected argument %q", pos[1]))
+	}
+
+	client, cfg, err := a.loadClient(global)
+	if err != nil {
+		return a.fail(err)
+	}
+
+	if err := requireToken(client); err != nil {
+		return a.fail(err)
+	}
+
+	selector := ""
+	if len(pos) == 1 {
+		selector = pos[0]
+	}
+
+	svc := a.serviceFor(client)
+	profile, err := svc.ResolveProfile(ctx, selectorFor(global, cfg, selector))
+	if err != nil {
+		return a.fail(err)
+	}
+
+	if !flagBool(values, "yes") {
+		prompt := fmt.Sprintf(
+			"Delete all query logs and block reason totals for %s (%s)? Monthly usage is not reset. [y/N]: ",
+			profile.Name,
+			profile.DNSID,
+		)
+		if !a.confirm(prompt) {
+			fmt.Fprintln(a.Out, "Cancelled.")
+			return 1
+		}
+	}
+
+	result, err := svc.ClearLogs(ctx, profile.ID)
+	if err != nil {
+		return a.fail(err)
+	}
+
+	if global.JSON {
+		writeJSON(a.Out, result)
+		return 0
+	}
+
+	fmt.Fprintln(a.Out, result.Message)
 	return 0
 }
 

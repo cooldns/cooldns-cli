@@ -127,6 +127,13 @@ type LogsResponse struct {
 	LoggingEnabled bool     `json:"logging_enabled"`
 }
 
+type ClearLogsResponse struct {
+	Cleared             bool   `json:"cleared"`
+	QueryLogsDeleted    int    `json:"query_logs_deleted"`
+	BlockReasonsDeleted int    `json:"block_reasons_deleted"`
+	ClearedAt           string `json:"cleared_at"`
+}
+
 type BlockReasonRow struct {
 	Key         string  `json:"key"`
 	Label       string  `json:"label"`
